@@ -4731,11 +4731,11 @@ table.list .r{text-align:right}
   function renderMonth() {
     var ym = current.slice(0, 7);
     var ds = allDays.map(function (x) { return dayMap[x]; }).filter(function (d) { return d.date.startsWith(ym) && d.date <= current; });
-    var a = { gmv: 0, gp: 0, orders: 0, units: 0, samples: 0, adSpend: 0, adRev: 0, affCom: 0, affRev: 0 };
+    var a = { gmv: 0, gp: 0, orders: 0, units: 0, samples: 0, sampCost: 0, adSpend: 0, adRev: 0, affCom: 0, affRev: 0 };
     ds.forEach(function (d) {
       var m = derive(d);
       a.gmv += m.gmv; a.gp += m.gp; a.orders += m.orders; a.units += m.paidUnits;
-      a.samples += m.samples; a.adSpend += m.adSpend; a.adRev += m.adRev;
+      a.samples += m.samples; a.sampCost += m.sampCost; a.adSpend += m.adSpend; a.adRev += m.adRev;
       a.affCom += m.affCom; a.affRev += m.affRev;
     });
     var gpRate = a.gmv ? a.gp / a.gmv : 0;
@@ -4749,7 +4749,9 @@ table.list .r{text-align:right}
       pstat('利润率', '<b>' + pct(gpRate) + '</b>'),
       pstat('订单数', int(a.orders) + ' 单'),
       pstat('出单件数', int(a.units) + ' 件'),
+      pstat('样品数量', int(a.samples) + ' 件'),
       pstat('客单价', money(aov)),
+      pstat('样品费用', money(a.sampCost)),
       pstat('广告 ROI', adRoi.toFixed(2)),
       pstat('联盟 ROI', affRoi.toFixed(2))
     ];
