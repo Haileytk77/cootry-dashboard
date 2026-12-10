@@ -362,7 +362,13 @@ table.list .r{text-align:right}
     <section class="card card-pad">
       <div class="chart-head">
         <div><b style="font-size:14px">收入结构 & 毛利拆解</b></div>
-        <div class="muted" style="font-size:11.5px">占 GMV 比例</div>
+        <div class="chart-range">
+          <button data-pnl="day" class="on">当天</button>
+          <button data-pnl="custom">自定义</button>
+          <span class="chart-custom" id="pnlCustomBox" style="display:none">
+            <input type="date" id="pnlStart" aria-label="开始日期"><span class="muted">至</span><input type="date" id="pnlEnd" aria-label="结束日期">
+          </span>
+        </div>
       </div>
       <div id="pnlBody"></div>
     </section>
@@ -4516,6 +4522,8 @@ table.list .r{text-align:right}
   var chartMetric = 'gmv';
   var chartRange = 'recent';
   var chartStart = null, chartEnd = null;
+  var pnlMode = 'day';             // day | custom
+  var pnlStart = null, pnlEnd = null;
   var sortKey = 'rev';
   var sortDir = -1;
   var keyword = '';
@@ -4791,8 +4799,29 @@ table.list .r{text-align:right}
   }
 
   /* ---------- 渲染：成本结构 ---------- */
+  function pnlAggregate(list) {
+    var agg = { gmv: 0, prodCost: 0, logiCost: 0, sampCost: 0, affCom: 0, adSpend: 0, orders: 0, units: 0, samples: 0, adRev: 0, affRev: 0 };
+    list.forEach(function (d) {
+      var m = derive(d);
+      agg.gmv += m.gmv; agg.prodCost += m.prodCost; agg.logiCost += m.logiCost;
+      agg.sampCost += m.sampCost; agg.affCom += m.affCom; agg.adSpend += m.adSpend;
+      agg.orders += m.orders; agg.units += m.units; agg.samples += m.samples;
+      agg.adRev += m.adRev; agg.affRev += m.affRev;
+    });
+    return derive(agg);
+  }
+
   function renderPnl() {
-    var d = dayMap[current], m = derive(d);
+    var d = dayMap[current];
+    var m;
+    if (pnlMode === 'custom') {
+      var list = allDays.map(function (x) { return dayMap[x]; }).filter(function (x) {
+        return (!pnlStart || x.date >= pnlStart) && (!pnlEnd || x.date <= pnlEnd);
+      });
+      m = pnlAggregate(list);
+    } else {
+      m = derive(d);
+    }
     var items = [
       { k: '产品成本', v: m.prodCost, c: 'c1' },
       { k: '物流成本', v: m.logiCost, c: 'c2' },
@@ -5863,6 +5892,35 @@ table.list .r{text-align:right}
     }
     csEl.onchange = syncCustom;
     ceEl.onchange = syncCustom;
+
+    // 收入结构面板：当天 / 自定义区间
+    var pnlBox = document.getElementById('pnlCustomBox');
+    document.querySelectorAll('[data-pnl]').forEach(function (b) {
+      b.onclick = function () {
+        document.querySelectorAll('[data-pnl]').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        pnlMode = b.dataset.pnl;
+        pnlBox.style.display = pnlMode === 'custom' ? 'flex' : 'none';
+        renderPnl();
+      };
+    });
+    var psEl = document.getElementById('pnlStart'), peEl = document.getElementById('pnlEnd');
+    function syncPnl() {
+      pnlStart = psEl.value || null;
+      pnlEnd = peEl.value || null;
+      if (pnlStart && pnlEnd && pnlStart > pnlEnd) {
+        var t = pnlStart; pnlStart = pnlEnd; pnlEnd = t;
+        psEl.value = pnlStart; peEl.value = pnlEnd;
+      }
+      pnlMode = 'custom';
+      document.querySelectorAll('[data-pnl]').forEach(function (x) {
+        x.classList.toggle('on', x.dataset.pnl === 'custom');
+      });
+      pnlBox.style.display = 'flex';
+      renderPnl();
+    }
+    psEl.onchange = syncPnl;
+    peEl.onchange = syncPnl;
 
     // 商品表排序
     document.getElementById('prodHead').addEventListener('click', function (e) {
