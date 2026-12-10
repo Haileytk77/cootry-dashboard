@@ -4747,13 +4747,12 @@ table.list .r{text-align:right}
       pstat('总 GMV', '<b>' + money(a.gmv) + '</b>'),
       pstat('总利润', '<b class="' + (a.gp >= 0 ? '' : 'down') + '">' + money(a.gp) + '</b>'),
       pstat('利润率', '<b>' + pct(gpRate) + '</b>'),
-      pstat('订单数', int(a.orders) + ' 单'),
       pstat('出单件数', int(a.units) + ' 件'),
-      pstat('样品数量', int(a.samples) + ' 件'),
       pstat('客单价', money(aov)),
+      pstat('样品件数', int(a.samples) + ' 件'),
       pstat('样品费用', money(a.sampCost)),
-      pstat('广告 ROI', adRoi.toFixed(2)),
-      pstat('联盟 ROI', affRoi.toFixed(2))
+      pstat('联盟 ROI', affRoi.toFixed(2)),
+      pstat('广告 ROI', adRoi.toFixed(2))
     ];
     document.getElementById('monthBlock').innerHTML =
       '<section class="card panel month-card"><div class="panel-head"><b>' + ymTxt + '</b><span class="muted">截至 ' + current.replace(/-/g, '.') + '</span></div>' +
