@@ -5843,8 +5843,61 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   function invData() {
     if (!store.inv || typeof store.inv !== 'object') store.inv = {};
     if (!store.inv.rows || typeof store.inv.rows !== 'object') store.inv.rows = {};
+    if (!store.inv.spu || typeof store.inv.spu !== 'object') store.inv.spu = {};
     if (!store.inv.names || typeof store.inv.names !== 'object') store.inv.names = {};
     return store.inv;
+  }
+
+  /* --- SKU → SPU 换算（库存口径统一按 SPU 抓取） --- */
+  var _knownSpu = null;
+  function knownSpuSet() {
+    if (_knownSpu) return _knownSpu;
+    var m = {};
+    costKeys().forEach(function (k) {
+      m[String(k).toUpperCase().replace(/[（(].*$/, '')] = 1;
+    });
+    var inv = store.inv || {};
+    Object.keys(inv.names || {}).forEach(function (k) { m[String(k).toUpperCase()] = 1; });
+    Object.keys(inv.spu || {}).forEach(function (k) { m[String(k).toUpperCase()] = 1; });
+    allDays.forEach(function (dt) {
+      var d = dayMap[dt];
+      if (!d || !d.products) return;
+      d.products.forEach(function (x) { if (x && x.sku) m[skuOfSellerSku(x.sku)] = 1; });
+    });
+    _knownSpu = m;
+    return m;
+  }
+
+  function invSpuOf(sku) {
+    var s = String(sku === null || sku === undefined ? '' : sku).toUpperCase().replace(/\s+/g, '');
+    if (!s) return '';
+    var best = '';
+    costKeys().forEach(function (k) {
+      var base = String(k).toUpperCase().replace(/[（(].*$/, '');
+      if (base && s.indexOf(base) === 0 && base.length > best.length) best = base;
+    });
+    if (best) return best;
+    var seg = s.split('-')[0];
+    var known = knownSpuSet();
+    if (known[seg]) return seg;
+    // FY045BK / COAB035WT 这类把颜色码连写的，剥掉末尾两位颜色再试
+    var m2 = seg.match(/^([A-Z]{2,4}\d{3,5})([A-Z]{2})$/);
+    if (m2 && known[m2[1]]) return m2[1];
+    return seg;
+  }
+
+  function rebuildInvSpu() {
+    var inv = invData();
+    var spu = {};
+    Object.keys(inv.rows).forEach(function (sku) {
+      var v = inv.rows[sku] || [0, 0, 0, 0];
+      var key = invSpuOf(sku);
+      var a = spu[key] || (spu[key] = { fbtAv: 0, fbtTr: 0, erpAv: 0, erpTr: 0, n: 0 });
+      a.fbtAv += num(v[0]); a.fbtTr += num(v[1]); a.erpAv += num(v[2]); a.erpTr += num(v[3]); a.n++;
+    });
+    inv.spu = spu;
+    _knownSpu = null;
+    return spu;
   }
 
   function normHead(h) {
@@ -5882,7 +5935,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     var rows = await readXlsx(file);
     var skuC = kind === 'fbt' ? ['Reference code', 'Seller SKU', '产品SKU'] : ['产品SKU', 'Seller SKU', 'Reference code'];
     var avC = kind === 'fbt' ? ['Available inventory', '可用库存'] : ['可用库存'];
-    var trC = kind === 'fbt' ? ['In Transit: Total Quantity', 'In Transit: Total'] : ['winit在途库存', '在途库存'];
+    var trC = kind === 'fbt' ? ['In Transit: Shipped Quantity', 'In Transit: Total Quantity'] : ['winit在途库存', '在途库存'];
     var nmC = kind === 'fbt' ? ['Goods name'] : ['货物名称', '产品名称'];
     var hi = findHeaderRow(rows, skuC.concat(avC));
     var header = rows[hi] || [];
@@ -5902,7 +5955,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       used++;
       if (iNm >= 0 && kind === 'erp') {
         var nm = String(row[iNm] === null || row[iNm] === undefined ? '' : row[iNm]).trim();
-        var spu = skuOfSellerSku(sku);
+        var spu = invSpuOf(sku);
         if (nm && !names[spu]) names[spu] = nm;
       }
     }
@@ -5936,6 +5989,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         ' ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
       inv.date = stamp.slice(0, 10);
       if (kind === 'fbt') inv.fbtAt = stamp; else inv.erpAt = stamp;
+      rebuildInvSpu();
       saveStore();
       renderInv();
       box.className = 'preview ok';
@@ -5986,35 +6040,35 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   var INV_DAYS = 14;
 
   function invSpuRows(sales) {
-    var inv = invData(), agg = {};
-    Object.keys(inv.rows).forEach(function (sku) {
-      var v = inv.rows[sku] || [0, 0, 0, 0];
-      var spu = skuOfSellerSku(sku);
-      var a = agg[spu] || (agg[spu] = { spu: spu, skuCount: 0, fbtAvail: 0, fbtTrans: 0, erpAvail: 0, erpTrans: 0, avail: 0, trans: 0, total: 0 });
-      a.skuCount++;
-      a.fbtAvail += num(v[0]); a.fbtTrans += num(v[1]);
-      a.erpAvail += num(v[2]); a.erpTrans += num(v[3]);
-    });
+    var inv = invData();
+    var agg = inv.spu && Object.keys(inv.spu).length ? inv.spu : rebuildInvSpu();
+    var out = [];
     Object.keys(agg).forEach(function (spu) {
       var a = agg[spu];
-      a.avail = a.fbtAvail + a.erpAvail;
-      a.trans = a.fbtTrans + a.erpTrans;
-      a.total = a.avail + a.trans;
+      var r = {
+        spu: spu, skuCount: num(a.n),
+        fbtAvail: num(a.fbtAv), fbtTrans: num(a.fbtTr),
+        erpAvail: num(a.erpAv), erpTrans: num(a.erpTr)
+      };
+      r.avail = r.fbtAvail + r.erpAvail;
+      r.trans = r.fbtTrans + r.erpTrans;
+      r.total = r.avail + r.trans;
       var c = costOf(spu);
-      a.name = c.name || inv.names[spu] || spu;
-      a.sold = num((sales.map || {})[spu]);
-      a.perDay = a.sold / INV_DAYS;
-      a.turn = a.perDay > 0 ? a.total / a.perDay : null;
-      a.st = invStatus(a.total, a.turn);
+      r.name = c.name || inv.names[spu] || spu;
+      r.sold = num((sales.map || {})[spu]);
+      r.perDay = r.sold / INV_DAYS;
+      r.turn = r.perDay > 0 ? r.total / r.perDay : null;
+      r.st = invStatus(r.total, r.turn);
+      out.push(r);
     });
-    return Object.keys(agg).map(function (k) { return agg[k]; });
+    return out;
   }
 
   function invSkuRows(sales) {
     var inv = invData(), out = [];
     Object.keys(inv.rows).forEach(function (sku) {
       var v = inv.rows[sku] || [0, 0, 0, 0];
-      var spu = skuOfSellerSku(sku);
+      var spu = invSpuOf(sku);
       var c = costOf(spu);
       var avail = num(v[0]) + num(v[2]), trans = num(v[1]) + num(v[3]);
       out.push({
@@ -6134,7 +6188,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       }).join('') || '<tr><td colspan="9" class="empty">没有匹配的商品</td></tr>';
 
       note.innerHTML = '周转天数 ＝ 总库存 ÷ 近 ' + INV_DAYS + ' 日日均销量（日均 ＝ 近 ' + INV_DAYS + ' 日付费件数合计 ÷ ' + INV_DAYS + '，样品不计入销量）。' +
-        '海外可用 ＝ FBT 可用 ＋ ERP 可用；海外在途 ＝ FBT 在途 ＋ ERP 在途。库存为导入时点的账面值。';
+        '海外可用 ＝ FBT 可用 ＋ ERP 可用；海外在途 ＝ FBT 在途（Shipped）＋ ERP 在途。所有数字都先把 SKU 换算成 SPU 再汇总，库存为导入时点的账面值。';
     } else {
       head.innerHTML = '<tr>' +
         '<th class="l sortable" data-ik="sku">SKU</th>' +
