@@ -170,6 +170,25 @@ table.mini .r{text-align:right;font-variant-numeric:tabular-nums}
   font:inherit;font-size:12.5px;color:var(--ink);width:146px
 }
 .range-bar .muted{font-size:11.5px}
+.presets{display:flex;gap:2px;flex-wrap:wrap;padding-right:6px;border-right:1px solid var(--line);margin-right:2px}
+.presets button{font:inherit;font-size:11.5px;background:none;border:0;color:var(--muted);cursor:pointer;padding:4px 7px;border-radius:6px}
+.presets button.on{color:var(--accent);font-weight:600;background:var(--accent-soft)}
+.pnl-row{cursor:pointer}
+.pnl-row:hover td{background:#f7f8fc}
+.pnl-row.open td{background:var(--accent-soft);color:var(--accent)}
+.pnl-row td:first-child::after{content:'▾';font-size:9px;margin-left:5px;opacity:.45}
+.pnl-row.open td:first-child::after{content:'▴';opacity:.9}
+td.drill-cell{background:#f8fafd;padding:0 12px 10px}
+.spu-detail{font-size:12px;border-radius:10px;max-height:420px;overflow:auto}
+.spu-detail table{width:100%;border-collapse:collapse}
+.spu-detail th{font-weight:600;color:var(--muted);font-size:11px;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+.spu-detail th:first-child,.spu-detail td:first-child{text-align:left}
+.spu-detail td{padding:5px 8px;text-align:right;border-bottom:1px solid #f0f2f7;font-variant-numeric:tabular-nums}
+.spu-detail .sumline{display:flex;gap:16px;flex-wrap:wrap;padding:8px 8px 4px;color:#4a5164}
+.spu-detail .sumline b{font-weight:660;color:#262b36}
+.spu-detail .hint{padding:4px 8px 8px;color:#8a91a3;font-size:11.5px}
+.name-cell.clickable{cursor:pointer}
+.name-cell.clickable:hover .nm{color:var(--accent);text-decoration:underline dotted}
 .search{
   border:1px solid var(--line);border-radius:9px;padding:7px 11px;font:inherit;font-size:12.5px;
   width:210px;background:#fafbfd;color:var(--ink);outline:none
@@ -384,7 +403,11 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
           <button data-metric="affCom">联盟佣金</button>
         </div>
         <div class="chart-range">
+          <button data-range="d7">近7天</button>
+          <button data-range="d14">近14天</button>
           <button data-range="recent" class="on">近30天</button>
+          <button data-range="month">本月</button>
+          <button data-range="lastmonth">上月</button>
           <button data-range="all">全部</button>
           <button data-range="custom">自定义</button>
           <span class="chart-custom" id="chartCustomBox" style="display:none">
@@ -401,6 +424,11 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         <div><b style="font-size:14px">收入结构 & 毛利拆解</b></div>
         <div class="chart-range">
           <button data-pnl="day" class="on">当天</button>
+          <button data-pnl="d7">近7天</button>
+          <button data-pnl="d14">近14天</button>
+          <button data-pnl="d30">近30天</button>
+          <button data-pnl="month">本月</button>
+          <button data-pnl="lastmonth">上月</button>
           <button data-pnl="custom">自定义</button>
           <span class="chart-custom" id="pnlCustomBox" style="display:none">
             <input type="date" id="pnlStart" aria-label="开始日期"><span class="muted">至</span><input type="date" id="pnlEnd" aria-label="结束日期">
@@ -423,6 +451,14 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       <input class="search" id="prodSearch" placeholder="搜索商品名或 SKU">
     </div>
     <div class="range-bar" id="rangeBar" style="display:none">
+      <div class="presets" id="rangePresets">
+        <button data-rp="d7">近7天</button>
+        <button data-rp="d14">近14天</button>
+        <button data-rp="d30">近30天</button>
+        <button data-rp="month">本月</button>
+        <button data-rp="lastmonth">上月</button>
+        <button data-rp="all">全部</button>
+      </div>
       <label>开始 <input type="date" id="rangeStart"></label>
       <label>结束 <input type="date" id="rangeEnd"></label>
       <span class="muted" id="rangeMeta"></span>
@@ -4622,6 +4658,8 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   var chartStart = null, chartEnd = null;
   var pnlMode = 'day';             // day | custom
   var pnlStart = null, pnlEnd = null;
+  var rangePreset = '';
+  var pnlDrill = '';
   var sortKey = 'rev';
   var sortDir = -1;
   var keyword = '';
@@ -4639,7 +4677,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         localStorage.setItem(UI_KEY, JSON.stringify({
           view: curView, current: current,
           prodTab: prodTab, sortKey: sortKey, sortDir: sortDir, keyword: keyword,
-          rangeStart: rangeStart, rangeEnd: rangeEnd,
+          rangeStart: rangeStart, rangeEnd: rangeEnd, rangePreset: rangePreset,
           invTab: invTab, invKeyword: invKeyword, invSortKey: invSortKey, invSortDir: invSortDir,
           invBase: (document.getElementById('invBase') || {}).value || ''
         }));
@@ -4659,6 +4697,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     if (typeof u.keyword === 'string') keyword = u.keyword;
     if (u.rangeStart) rangeStart = u.rangeStart;
     if (u.rangeEnd) rangeEnd = u.rangeEnd;
+    if (typeof u.rangePreset === 'string') rangePreset = u.rangePreset;
     if (u.invTab === 'sku' || u.invTab === 'spu') invTab = u.invTab;
     if (typeof u.invKeyword === 'string') invKeyword = u.invKeyword;
     if (typeof u.invSortKey === 'string') invSortKey = u.invSortKey;
@@ -4956,6 +4995,35 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       ]);
   }
 
+  /* ---------- 快速预设区间 ---------- */
+  function presetRange(kind) {
+    var days = allDays;
+    if (!days || !days.length) return null;
+    var anchor = (current && dayMap[current]) ? current : days[days.length - 1];
+    var i = days.indexOf(anchor);
+    if (i < 0) return null;
+    if (kind === 'd7' || kind === 'd14' || kind === 'd30' || kind === 'recent') {
+      var n = kind === 'recent' ? 30 : parseInt(kind.slice(1), 10);
+      return [days[Math.max(0, i - n + 1)], days[i]];
+    }
+    if (kind === 'today') return [anchor, anchor];
+    if (kind === 'all') return [days[0], days[days.length - 1]];
+    var ym = null;
+    if (kind === 'month') ym = anchor.slice(0, 7);
+    if (kind === 'lastmonth') {
+      var d0 = new Date(anchor + 'T00:00:00');
+      d0.setDate(1);
+      d0.setMonth(d0.getMonth() - 1);
+      ym = d0.getFullYear() + '-' + ('0' + (d0.getMonth() + 1)).slice(-2);
+    }
+    if (ym) {
+      var seg = days.filter(function (x) { return x.slice(0, 7) === ym; });
+      if (!seg.length) return null;
+      return [seg[0], seg[seg.length - 1]];
+    }
+    return null;
+  }
+
   /* ---------- 渲染：成本结构 ---------- */
   function pnlAggregate(list) {
     var agg = { gmv: 0, prodCost: 0, logiCost: 0, sampCost: 0, affCom: 0, adSpend: 0, orders: 0, units: 0, samples: 0, adRev: 0, affRev: 0 };
@@ -4969,6 +5037,86 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     return derive(agg);
   }
 
+  function pnlRangeDays() {
+    if (pnlMode === 'custom') {
+      return allDays.map(function (x) { return dayMap[x]; }).filter(function (x) {
+        return (!pnlStart || x.date >= pnlStart) && (!pnlEnd || x.date <= pnlEnd);
+      });
+    }
+    if (pnlMode !== 'day') {
+      var pr = presetRange(pnlMode);
+      if (pr) return allDays.map(function (x) { return dayMap[x]; }).filter(function (x) {
+        return x.date >= pr[0] && x.date <= pr[1];
+      });
+    }
+    return dayMap[current] ? [dayMap[current]] : [];
+  }
+
+  var PNL_KEY_FIELD = {
+    prod: 'prodCost', logi: 'logiCost', aff: 'com', ad: 'adSpend', samp: null,
+    plat: null, pay: null, refund: null, rfship: null, jv: null
+  };
+  var PNL_KEY_LABEL = {
+    prod: '产品成本', logi: '物流成本', aff: '联盟佣金', ad: '广告花费', samp: '样品费用',
+    plat: '平台佣金 6%', pay: '支付手续费 1%', refund: '预计退款 10%', rfship: '退货物流 1%', jv: '合资营销 1%'
+  };
+
+  function pnlValueOf(p, key) {
+    if (key === 'samp') {
+      var c = costOf(p.sku);
+      return num(p.samples) * (num(c.pc) + num(c.lg));
+    }
+    if (key === 'plat') return num(p.rev) * 0.06;
+    if (key === 'pay') return num(p.rev) * 0.01;
+    if (key === 'refund') return num(p.rev) * 0.10;
+    if (key === 'rfship') return num(p.rev) * 0.01;
+    if (key === 'jv') return num(p.rev) * 0.01;
+    return num(p[PNL_KEY_FIELD[key]]);
+  }
+
+  function pnlDrillHtml(key) {
+    var days = pnlRangeDays();
+    var noDetail = 0;
+    days.forEach(function (d) { if (!d.products) noDetail++; });
+    if (key === 'gp') {
+      var head = '<div class="drill-box"><table><thead><tr><th>日期</th><th>GMV</th><th>毛利</th><th>毛利率</th></tr></thead><tbody>';
+      var rows = days.filter(function (d) { return d.products; }).map(function (d) {
+        var mm = derive(d);
+        return '<tr><td>' + d.date + '</td><td>' + money(mm.gmv) + '</td><td><b>' + money(mm.gp) + '</b></td><td>' + pct(mm.gpRate) + '</td></tr>';
+      });
+      var tg = days.reduce(function (a, d) { return a + (d.products ? derive(d).gp : 0); }, 0);
+      var tr2 = days.reduce(function (a, d) { return a + (d.products ? derive(d).gmv : 0); }, 0);
+      return head + (rows.length ? rows.join('') : '<tr><td colspan="4" style="text-align:center;color:#98a0b0;padding:10px">该区间没有逐商品明细日</td></tr>') +
+        '<tr style="background:#f4f6fb"><td><b>合计</b></td><td><b>' + money(tr2) + '</b></td><td><b>' + money(tg) + '</b></td><td><b>' + (tr2 ? pct(tg / tr2) : '—') + '</b></td></tr>' +
+        '</tbody></table><div class="hint">毛利按每日明细口径逐日汇总：收入 − 产品成本 − 物流 − 样品成本 − 联盟佣金 − 广告花费 − GMV×19%。' +
+        (noDetail ? ' 有 ' + noDetail + ' 天只有店铺汇总（无金额明细），未计入本表。' : '') + '</div></div>';
+    }
+    var map = {}, tot = 0;
+    days.forEach(function (d) {
+      (d.products || []).forEach(function (p) {
+        if (!p) return;
+        var v = pnlValueOf(p, key);
+        var a = map[p.sku] || (map[p.sku] = { sku: p.sku, name: p.name || costOf(p.sku).name || p.sku, v: 0, gmv: 0 });
+        a.v += v; a.gmv += num(p.rev); tot += v;
+      });
+    });
+    var list = Object.keys(map).map(function (k) { return map[k]; }).filter(function (a) { return Math.abs(a.v) > 0.004; })
+      .sort(function (a, b) { return b.v - a.v; });
+    var show = list.slice(0, 40);
+    var rest = list.slice(40).reduce(function (a, b) { return a + b.v; }, 0);
+    var h = '<div class="drill-box"><table><thead><tr><th>商品</th><th>金额</th><th>占该项</th><th>占其 GMV</th></tr></thead><tbody>';
+    h += show.length ? show.map(function (a) {
+      return '<tr><td>' + esc(a.name) + ' <span class="muted" style="font-size:11px">' + esc(a.sku) + '</span></td>' +
+        '<td><b>' + money(a.v) + '</b></td><td>' + (tot ? pct(a.v / tot, 1) : '—') + '</td>' +
+        '<td class="muted">' + (a.gmv ? pct(a.v / a.gmv, 1) : '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="4" style="text-align:center;color:#98a0b0;padding:10px">该区间没有可拆分的明细</td></tr>';
+    if (rest > 0.004) h += '<tr><td class="muted">其余 ' + (list.length - 40) + ' 个商品</td><td>' + money(rest) + '</td><td>' + (tot ? pct(rest / tot, 1) : '—') + '</td><td></td></tr>';
+    h += '<tr style="background:#f4f6fb"><td><b>合计</b></td><td><b>' + money(tot) + '</b></td><td><b>100%</b></td><td></td></tr>';
+    h += '</tbody></table><div class="hint">「' + PNL_KEY_LABEL[key] + '」按商品拆分（' + days.filter(function (d) { return d.products; }).length + ' 天有明细）' +
+      (noDetail ? '；另有 ' + noDetail + ' 天只有店铺汇总，无法拆到商品' : '') + '。</div></div>';
+    return h;
+  }
+
   function renderPnl() {
     var d = dayMap[current];
     var m;
@@ -4977,20 +5125,26 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         return (!pnlStart || x.date >= pnlStart) && (!pnlEnd || x.date <= pnlEnd);
       });
       m = pnlAggregate(list);
+    } else if (pnlMode !== 'day') {
+      var ppr = presetRange(pnlMode);
+      var plist = ppr ? allDays.map(function (x) { return dayMap[x]; }).filter(function (x) {
+        return x.date >= ppr[0] && x.date <= ppr[1];
+      }) : [d];
+      m = pnlAggregate(plist);
     } else {
       m = derive(d);
     }
     var items = [
-      { k: '产品成本', v: m.prodCost, c: 'c1' },
-      { k: '物流成本', v: m.logiCost, c: 'c2' },
-      { k: '联盟佣金', v: m.affCom, c: 'c3' },
-      { k: '广告花费', v: m.adSpend, c: 'c4' },
-      { k: '平台佣金 6%', v: m.platform, c: 'c5' },
-      { k: '支付手续费 1%', v: m.payFee, c: 'c6' },
-      { k: '预计退款 10%', v: m.refund, c: 'c6' },
-      { k: '退货物流 1%', v: m.refundShip, c: 'c6' },
-      { k: '合资营销 1%', v: m.jv, c: 'c6' },
-      { k: '样品费用', v: m.sampCost, c: 'c7' }
+      { k: '产品成本', key: 'prod', v: m.prodCost, c: 'c1' },
+      { k: '物流成本', key: 'logi', v: m.logiCost, c: 'c2' },
+      { k: '联盟佣金', key: 'aff', v: m.affCom, c: 'c3' },
+      { k: '广告花费', key: 'ad', v: m.adSpend, c: 'c4' },
+      { k: '平台佣金 6%', key: 'plat', v: m.platform, c: 'c5' },
+      { k: '支付手续费 1%', key: 'pay', v: m.payFee, c: 'c6' },
+      { k: '预计退款 10%', key: 'refund', v: m.refund, c: 'c6' },
+      { k: '退货物流 1%', key: 'rfship', v: m.refundShip, c: 'c6' },
+      { k: '合资营销 1%', key: 'jv', v: m.jv, c: 'c6' },
+      { k: '样品费用', key: 'samp', v: m.sampCost, c: 'c7' }
     ];
     var total = m.gmv || 1;
     var barSegs = items.map(function (i) {
@@ -4998,18 +5152,24 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     }).join('') + '<span class="gp" style="width:' + Math.max(0, m.gp / total * 100) + '%"></span>';
 
     var rows = items.map(function (i) {
-      return '<tr><td><i class="dot ' + i.c + '"></i>' + i.k + '</td>' +
+      var open = pnlDrill === i.key;
+      var h = '<tr class="pnl-row' + (open ? ' open' : '') + '" data-pk="' + i.key + '" title="点开看按商品拆分"><td><i class="dot ' + i.c + '"></i>' + i.k + '</td>' +
         '<td class="r">' + money(i.v) + '</td>' +
         '<td class="r muted">' + pct(i.v / total, 1) + '</td></tr>';
+      if (open) h += '<tr><td colspan="3" class="drill-cell">' + pnlDrillHtml(i.key) + '</td></tr>';
+      return h;
     }).join('');
+    var gpOpen = pnlDrill === 'gp';
+    var sumRow = '<tr class="sum pnl-row' + (gpOpen ? ' open' : '') + '" data-pk="gp" title="点开看逐日毛利"><td>毛利</td>' +
+      '<td class="r">' + money(m.gp) + '</td><td class="r">' + pct(m.gpRate) + '</td></tr>' +
+      (gpOpen ? '<tr><td colspan="3" class="drill-cell">' + pnlDrillHtml('gp') + '</td></tr>' : '');
 
     document.getElementById('pnlBody').innerHTML =
       '<div class="stack">' + barSegs + '</div>' +
       '<div class="stack-legend"><span><i class="dot gp"></i>毛利 ' + money(m.gp) + ' · ' + pct(m.gpRate) + '</span>' +
       '<span class="muted">GMV ' + money(m.gmv) + '</span></div>' +
       '<table class="mini"><thead><tr><th>项目</th><th class="r">金额</th><th class="r">占 GMV</th></tr></thead><tbody>' +
-      rows +
-      '<tr class="sum"><td>毛利</td><td class="r">' + money(m.gp) + '</td><td class="r">' + pct(m.gpRate) + '</td></tr>' +
+      rows + sumRow +
       '</tbody></table>';
   }
 
@@ -5034,13 +5194,13 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   function renderChart() {
     var box = document.getElementById('chartBox');
     var days = allDays.map(function (x) { return dayMap[x]; });
-    if (chartRange === 'recent') {
-      var end = allDays.indexOf(current);
-      days = days.slice(Math.max(0, end - MONTH_DAYS + 1), end + 1);
-    } else if (chartRange === 'custom') {
+    if (chartRange === 'custom') {
       days = days.filter(function (d) {
         return (!chartStart || d.date >= chartStart) && (!chartEnd || d.date <= chartEnd);
       });
+    } else {
+      var cpr = presetRange(chartRange);
+      if (cpr) days = days.filter(function (d) { return d.date >= cpr[0] && d.date <= cpr[1]; });
     }
     chartSeries = days;
     var W = box.clientWidth || 800, H = 250;
@@ -5354,6 +5514,14 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   /* ---------- 时段汇总商品表 ---------- */
   function renderRange() {
     var startEl = document.getElementById('rangeStart'), endEl = document.getElementById('rangeEnd');
+    if (rangePreset) {
+      var pr = presetRange(rangePreset);
+      if (pr) { startEl.value = pr[0]; endEl.value = pr[1]; }
+      else rangePreset = '';
+    }
+    document.querySelectorAll('#rangePresets [data-rp]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.rp === rangePreset);
+    });
     if (!startEl.value) startEl.value = allDays[0];
     if (!endEl.value) endEl.value = current;
     var start = startEl.value || allDays[0], end = endEl.value || current;
@@ -6029,6 +6197,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   var invSortDir = 1;
   var curView = 'sales';
   var invDrill = '';
+  var invOpen = '';
 
   function setView(v) {
     curView = v === 'inv' ? 'inv' : 'sales';
@@ -6354,17 +6523,56 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       var trans = num(v[1]) + num(v[3]);
       var avail = num(v[0]) + num(v[2]);
       var sold = num((sales.bysku || {})[sku]);
+      var spuSold = num((sales.map || {})[spu]);
       var total = avail + trans;
       out.push({
         sku: sku, spu: spu, name: c.name || inv.names[spu] || spu,
         fbtAvail: num(v[0]), fbtTrans: num(v[1]), erpAvail: num(v[2]), erpTrans: num(v[3]),
         avail: avail, trans: trans, total: total,
-        sold: sold, perDay: sold / INV_DAYS,
+        sold: sold, spuSold: spuSold, perDay: sold / INV_DAYS,
         turn: sold > 0 ? total / (sold / INV_DAYS) : null,
         st: invStatus(total, sold > 0 ? total / (sold / INV_DAYS) : null)
       });
     });
     return out;
+  }
+
+  function invSkuDetailHtml(r) {
+    var inv = invData(), list = [];
+    Object.keys(inv.rows).forEach(function (sku) {
+      if (invSpuOf(sku) !== r.spu) return;
+      var v = inv.rows[sku] || [0, 0, 0, 0];
+      var fa = num(v[0]), ft = num(v[1]), ea = num(v[2]), et = num(v[3]);
+      list.push({ sku: sku, fbtAvail: fa, fbtTrans: ft, erpAvail: ea, erpTrans: et, avail: fa + ea, trans: ft + et, total: fa + ea + ft + et });
+    });
+    list.sort(function (a, b) { return b.total - a.total; });
+    var sumTot = list.reduce(function (a, b) { return a + b.total; }, 0) || 1;
+    var h = '<div class="spu-detail">';
+    h += '<div class="sumline">' +
+      '<span>近 ' + INV_DAYS + ' 日销量 <b>' + int(r.sold) + '</b> 件</span>' +
+      '<span>日均 <b>' + r.perDay.toFixed(1) + '</b> 件</span>' +
+      '<span>周转 <b>' + (r.turn === null ? '—' : r.turn.toFixed(1)) + '</b> 天</span>' +
+      '<span>期间出库 <b>-' + int(r.out) + '</b> 件' + (num(r.outUnk) ? '（未识别 ' + int(r.outUnk) + '）' : '') + '</span>' +
+      '<span>总库存 <b>' + int(r.total) + '</b> 件</span>' +
+      '<span class="tag ' + r.st.c + '">' + r.st.t + '</span>' +
+      '</div>';
+    h += '<table><thead><tr><th>SKU（颜色 / 尺码）</th><th>FBT 可用</th><th>FBT 在途</th><th>ERP 可用</th><th>ERP 在途</th><th>总库存</th><th>占 SPU</th><th>近 ' + INV_DAYS + ' 日销量</th></tr></thead><tbody>';
+    h += list.length ? list.map(function (a) {
+      return '<tr><td>' + esc(a.sku) + '</td>' +
+        '<td>' + int(a.fbtAvail) + '</td><td>' + int(a.fbtTrans) + '</td>' +
+        '<td>' + int(a.erpAvail) + '</td><td>' + int(a.erpTrans) + '</td>' +
+        '<td><b>' + int(a.total) + '</b></td>' +
+        '<td class="muted">' + pct(a.total / sumTot, 1) + '</td>' +
+        '<td class="muted" title="订单表粒度是商品（SPU），同一商品的各颜色尺码无法拆分销量">' + int(r.sold) + '<span style="font-size:10px;opacity:.65"> SPU</span></td></tr>';
+    }).join('') : '<tr><td colspan="8" style="text-align:center;color:#98a0b0;padding:10px">这个商品在库存表里没有 SKU</td></tr>';
+    h += '<tr style="background:#f4f6fb"><td><b>合计 ' + list.length + ' 个 SKU</b></td>' +
+      '<td><b>' + int(list.reduce(function (a, b) { return a + b.fbtAvail; }, 0)) + '</b></td>' +
+      '<td><b>' + int(list.reduce(function (a, b) { return a + b.fbtTrans; }, 0)) + '</b></td>' +
+      '<td><b>' + int(list.reduce(function (a, b) { return a + b.erpAvail; }, 0)) + '</b></td>' +
+      '<td><b>' + int(list.reduce(function (a, b) { return a + b.erpTrans; }, 0)) + '</b></td>' +
+      '<td><b>' + int(sumTot) + '</b></td><td></td><td><b>' + int(r.sold) + '</b></td></tr>';
+    h += '</tbody></table><div class="hint">库存按 SKU（颜色尺码）各自统计；销量与出库按商品（SPU）统计——订单表里同一个商品的各颜色尺码不分开，所以销量列显示的是该 SPU 的合计。</div></div>';
+    return h;
   }
 
   function invDrillHtml(r) {
@@ -6505,8 +6713,10 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         var outCell = r.out
           ? '<span class="lnk" data-drill="' + esc(r.spu) + '" title="点开看逐日扣减明细">-' + int(r.out) + '</span>'
           : '—';
+        var open = invOpen === r.spu;
         var row = '<tr>' +
-          '<td class="l name-cell"><span class="nm">' + esc(r.name) + '</span><span class="sku">' + esc(r.spu) + '</span></td>' +
+          '<td class="l name-cell clickable" data-open="' + esc(r.spu) + '" title="点开看 SKU 明细">' +
+          '<span class="nm">' + esc(r.name) + '</span><span class="sku">' + esc(r.spu) + '</span></td>' +
           '<td class="r">' + int(r.skuCount) + '</td>' +
           '<td class="r">' + int(r.avail) + '</td>' +
           '<td class="r">' + int(r.trans) + '</td>' +
@@ -6516,8 +6726,11 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
           '<td class="r">' + r.perDay.toFixed(1) + '</td>' +
           '<td class="r"><b>' + (r.turn === null ? '—' : r.turn.toFixed(1)) + '</b></td>' +
           '<td class="l"><span class="tag ' + r.st.c + '">' + r.st.t + '</span></td></tr>';
+        if (open) {
+          row += '<tr class="drill"><td colspan="10" class="drill-cell">' + invSkuDetailHtml(r) + '</td></tr>';
+        }
         if (invDrill === r.spu) {
-          row += '<tr class="drill"><td colspan="10">' + invDrillHtml(r) + '</td></tr>';
+          row += '<tr class="drill"><td colspan="10" class="drill-cell">' + invDrillHtml(r) + '</td></tr>';
         }
         return row;
       }).join('') || '<tr><td colspan="10" class="empty">没有匹配的商品</td></tr>';
@@ -6538,6 +6751,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         '<th class="r sortable" data-ik="erpAvail">ERP 可用</th>' +
         '<th class="r sortable" data-ik="erpTrans">ERP 在途</th>' +
         '<th class="r sortable" data-ik="total">总库存</th>' +
+        '<th class="r sortable" data-ik="spuSold">近 ' + INV_DAYS + ' 日销量</th>' +
         '<th class="l">状态</th></tr>';
 
       var l2 = invSkuRows(sales).filter(function (r) {
@@ -6548,7 +6762,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         if (invSortKey === 'sku' || invSortKey === 'name') {
           return String(a[invSortKey]).localeCompare(String(b[invSortKey]), 'zh') * invSortDir;
         }
-        var k = ['fbtAvail', 'fbtTrans', 'erpAvail', 'erpTrans', 'total'].indexOf(invSortKey) >= 0 ? invSortKey : 'total';
+        var k = ['fbtAvail', 'fbtTrans', 'erpAvail', 'erpTrans', 'total', 'spuSold'].indexOf(invSortKey) >= 0 ? invSortKey : 'total';
         return (num(a[k]) - num(b[k])) * invSortDir;
       });
       document.getElementById('invCount').textContent = l2.length + ' 个 SKU';
@@ -6561,9 +6775,10 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
           '<td class="r">' + int(r.erpAvail) + '</td>' +
           '<td class="r">' + int(r.erpTrans) + '</td>' +
           '<td class="r"><b>' + int(r.total) + '</b></td>' +
+          '<td class="r muted" title="销量按商品（SPU）统计，同一商品各颜色尺码共用">' + (r.spuSold ? int(r.spuSold) : '—') + '</td>' +
           '<td class="l"><span class="tag ' + r.st.c + '">' + r.st.t + '</span></td></tr>';
-      }).join('') || '<tr><td colspan="8" class="empty">没有匹配的 SKU</td></tr>';
-      note.innerHTML = '按 SKU（颜色尺码）展示，库存来自两份库存表；销量与周转只在「按商品」视图按商品汇总计算，SKU 级仅供参考。';
+      }).join('') || '<tr><td colspan="9" class="empty">没有匹配的 SKU</td></tr>';
+      note.innerHTML = '按 SKU（颜色尺码）展示，库存来自两份库存表。销量列显示的是该 SKU 所属商品（SPU）的近 ' + INV_DAYS + ' 日销量——订单表粒度就是商品，颜色尺码不分开；周转天数在「按商品」视图计算。';
     }
   }
 
@@ -6609,11 +6824,19 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       renderInv();
     });
     document.getElementById('invBody').addEventListener('click', function (e) {
-      var el = e.target.closest('[data-drill]');
-      if (!el) return;
-      var spu = el.dataset.drill;
-      invDrill = invDrill === spu ? '' : spu;
-      renderInv();
+      var drillEl = e.target.closest('[data-drill]');
+      if (drillEl) {
+        var s1 = drillEl.dataset.drill;
+        invDrill = invDrill === s1 ? '' : s1;
+        renderInv();
+        return;
+      }
+      var openEl = e.target.closest('[data-open]');
+      if (openEl) {
+        var s2 = openEl.dataset.open;
+        invOpen = invOpen === s2 ? '' : s2;
+        renderInv();
+      }
     });
     document.getElementById('invSearch').oninput = function (e) {
       invKeyword = e.target.value.trim();
@@ -6779,6 +7002,14 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     psEl.onchange = syncPnl;
     peEl.onchange = syncPnl;
 
+    // 收入结构：点开成本项 / 毛利 明细
+    document.getElementById('pnlBody').addEventListener('click', function (e) {
+      var tr = e.target.closest('tr[data-pk]');
+      if (!tr) return;
+      pnlDrill = pnlDrill === tr.dataset.pk ? '' : tr.dataset.pk;
+      renderPnl();
+    });
+
     // 商品表排序
     document.getElementById('prodHead').addEventListener('click', function (e) {
       var th = e.target.closest('th');
@@ -6802,8 +7033,18 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         renderProducts();
       };
     });
-    document.getElementById('rangeStart').onchange = function () { renderProducts(); };
-    document.getElementById('rangeEnd').onchange = function () { renderProducts(); };
+    document.querySelectorAll('#rangePresets [data-rp]').forEach(function (b) {
+      b.onclick = function () {
+        rangePreset = b.dataset.rp;
+        var pr = presetRange(rangePreset);
+        if (!pr) { toast('该区间没有数据'); rangePreset = ''; return; }
+        document.getElementById('rangeStart').value = pr[0];
+        document.getElementById('rangeEnd').value = pr[1];
+        renderProducts();
+      };
+    });
+    document.getElementById('rangeStart').onchange = function () { rangePreset = ''; renderProducts(); };
+    document.getElementById('rangeEnd').onchange = function () { rangePreset = ''; renderProducts(); };
 
     bindInv();
 
