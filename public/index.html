@@ -6031,9 +6031,8 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   function invStatus(total, turn) {
     if (num(total) <= 0) return { t: '断货', c: 'off' };
     if (turn === null) return { t: '无销量', c: 'high' };
-    if (turn < 7) return { t: '偏紧', c: 'low' };
-    if (turn <= 30) return { t: '正常', c: 'ok' };
-    if (turn <= 60) return { t: '偏高', c: 'high' };
+    if (turn <= 60) return { t: '正常', c: 'ok' };
+    if (turn < 90) return { t: '偏高', c: 'high' };
     return { t: '积压', c: 'over' };
   }
 
@@ -6084,12 +6083,13 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   }
 
   function invSummaryCard(rows, sales, inv) {
-    var totAvail = 0, totTrans = 0, totSold = 0, off = 0, tight = 0, over = 0;
+    var totAvail = 0, totTrans = 0, totSold = 0, off = 0, high = 0, over = 0, ok = 0;
     rows.forEach(function (r) {
       totAvail += r.avail; totTrans += r.trans; totSold += r.sold;
-      if (r.st.c === 'off') off++;
-      if (r.st.c === 'low') tight++;
-      if (r.st.c === 'over') over++;
+      if (r.st.t === '断货') off++;
+      else if (r.st.t === '正常') ok++;
+      else if (r.st.t === '偏高') high++;
+      else if (r.st.t === '积压') over++;
     });
     var tot = totAvail + totTrans;
     var perDayAll = totSold / INV_DAYS;
@@ -6101,9 +6101,9 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       pstat('近 ' + INV_DAYS + ' 日销量', int(totSold) + ' 件'),
       pstat('日均销量', perDayAll.toFixed(1) + ' 件'),
       pstat('整体周转天数', turnAll === null ? '—' : turnAll.toFixed(1) + ' 天'),
-      pstat('断货 / 偏紧', '<b class="down">' + off + '</b> / ' + tight + ' 个'),
+      pstat('断货 / 偏高', '<b class="down">' + off + '</b> / ' + high + ' 个'),
       pstat('积压商品', over + ' 个'),
-      pstat('覆盖 SKU', int(Object.keys(inv.rows).length) + ' 个')
+      pstat('周转正常', ok + ' 个')
     ];
     return '<section class="card panel month-card"><div class="panel-head"><b>库存概览 · 按商品</b>' +
       '<span class="muted">销量窗口 ' + sales.span.start + ' ~ ' + sales.span.end + '</span></div>' +
@@ -6188,7 +6188,8 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       }).join('') || '<tr><td colspan="9" class="empty">没有匹配的商品</td></tr>';
 
       note.innerHTML = '周转天数 ＝ 总库存 ÷ 近 ' + INV_DAYS + ' 日日均销量（日均 ＝ 近 ' + INV_DAYS + ' 日付费件数合计 ÷ ' + INV_DAYS + '，样品不计入销量）。' +
-        '海外可用 ＝ FBT 可用 ＋ ERP 可用；海外在途 ＝ FBT 在途（Shipped）＋ ERP 在途。所有数字都先把 SKU 换算成 SPU 再汇总，库存为导入时点的账面值。';
+        '海外可用 ＝ FBT 可用 ＋ ERP 可用；海外在途 ＝ FBT 在途（Shipped）＋ ERP 在途。所有数字都先把 SKU 换算成 SPU 再汇总，库存为导入时点的账面值。' +
+        '状态：周转 ≤60 天为正常，60–90 天偏高，90 天及以上为积压。';
     } else {
       head.innerHTML = '<tr>' +
         '<th class="l sortable" data-ik="sku">SKU</th>' +
