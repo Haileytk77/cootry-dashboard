@@ -288,6 +288,19 @@ table.list .r{text-align:right}
   .fields{grid-template-columns:1fr 1fr}
 }
 
+.viewtabs{display:flex;gap:4px;background:#f4f5f9;padding:3px;border-radius:10px;margin-left:4px}
+.viewtabs button{font:inherit;font-size:12.5px;background:none;border:0;color:var(--muted);cursor:pointer;padding:6px 13px;border-radius:8px;white-space:nowrap}
+.viewtabs button.on{background:#fff;color:var(--accent);box-shadow:0 1px 3px rgba(16,24,40,.1);font-weight:650}
+.inv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.inv-bar label.btn{position:relative;overflow:hidden;margin:0}
+.inv-bar label.btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:20px;font-weight:600;white-space:nowrap}
+.tag.off{background:#fdeceb;color:#c9483e}
+.tag.low{background:#fdf3e3;color:#b4741a}
+.tag.ok{background:#eaf6f0;color:#0f9b6c}
+.tag.high{background:#eef1f7;color:#5c6376}
+.tag.over{background:#e9eafd;color:#4b45d6}
+table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
 .field.wide{grid-column:span 2}
 .idcell{font-size:11px;line-height:1.5;word-break:break-all;color:#8b93a3}
 </style>
@@ -303,6 +316,10 @@ table.list .r{text-align:right}
         <h1>COOTRY 每日报数</h1>
         <p>TikTok Shop · 美区店铺</p>
       </div>
+    </div>
+    <div class="viewtabs" id="viewTabs">
+      <button data-view="sales" class="on">销售看板</button>
+      <button data-view="inv">库存分析</button>
     </div>
     <div class="dater">
       <button class="nav" id="prevDay" title="前一天">‹</button>
@@ -320,6 +337,7 @@ table.list .r{text-align:right}
 
 <div class="wrap">
 
+<div id="viewSales">
   <div id="monthBlock"></div>
 
   <section class="card hero">
@@ -406,6 +424,50 @@ table.list .r{text-align:right}
     联盟 ROI＝达人归因 GMV ÷ 预计佣金；广告 ROI＝广告总收入 ÷ 广告花费；总 ROI＝GMV ÷（佣金＋广告＋合资 1%）。
     商品成本取「产品成本＋物流」表的产品成本（$）与调整后物流费用。
   </div>
+</div>
+
+<div id="viewInv" style="display:none">
+  <section class="card card-pad" style="margin-bottom:14px">
+    <div class="chart-head" style="margin-bottom:8px">
+      <div>
+        <b style="font-size:14px">库存基准</b>
+        <span class="muted" id="invMeta" style="font-size:12px;margin-left:8px">尚未导入库存</span>
+      </div>
+      <div class="inv-bar">
+        <label class="btn">导入 ERP 库存表<input type="file" id="fileErpStock" accept=".xlsx"></label>
+        <label class="btn">导入 FBT 库存表<input type="file" id="fileFbtStock" accept=".xlsx"></label>
+        <button class="btn" id="invClear" style="color:#c9483e">清空</button>
+      </div>
+    </div>
+    <div class="note" id="invTip" style="margin-top:0">
+      每周一各导入一次即可：ERP 取「可用库存／winit在途库存」，FBT 取「Available inventory／In Transit」，
+      两个文件互不覆盖，可分别重传。库存按 SKU（颜色尺码）汇总到商品。
+    </div>
+    <div class="preview" id="invPreview" style="display:none"></div>
+  </section>
+
+  <div id="invSummary"></div>
+
+  <section class="card" style="margin-top:14px">
+    <div class="table-head">
+      <div class="prod-head-left">
+        <h2>库存与周转 <span class="meta" id="invCount"></span></h2>
+        <div class="chart-tabs" id="invTabs">
+          <button data-itab="spu" class="on">按商品</button>
+          <button data-itab="sku">按 SKU 明细</button>
+        </div>
+      </div>
+      <input class="search" id="invSearch" placeholder="搜索商品名或 SKU">
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead id="invHead"></thead>
+        <tbody id="invBody"></tbody>
+      </table>
+    </div>
+    <div class="note" id="invNote"></div>
+  </section>
+</div>
 </div>
 
 <!-- 更新数据 -->
@@ -4515,7 +4577,7 @@ table.list .r{text-align:right}
   }
 
   /* ---------- 状态（云端数据库为主，本地 localStorage 作离线缓存兜底） ---------- */
-  var store = { added: {}, deleted: [], cost: {} };
+  var store = { added: {}, deleted: [], cost: {}, inv: {} };
   var dayMap = {};
   var allDays = [];                 // 升序
   var current = null;               // 当前日期字符串
@@ -4536,10 +4598,10 @@ table.list .r{text-align:right}
       var raw = localStorage.getItem(LS_KEY);
       if (raw) {
         var o = JSON.parse(raw);
-        return { added: o.added || {}, deleted: o.deleted || [], cost: o.cost || {} };
+        return { added: o.added || {}, deleted: o.deleted || [], cost: o.cost || {}, inv: o.inv || {} };
       }
     } catch (e) { }
-    return { added: {}, deleted: [], cost: {} };
+    return { added: {}, deleted: [], cost: {}, inv: {} };
   }
   function saveLocal() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) { }
@@ -4552,9 +4614,11 @@ table.list .r{text-align:right}
       store.added = o.added || {};
       store.deleted = o.deleted || [];
       store.cost = o.cost || {};
+      store.inv = o.inv || {};
     } catch (e) {
       var local = loadLocal();
       store.added = local.added; store.deleted = local.deleted; store.cost = local.cost;
+      store.inv = local.inv || {};
     }
     saveLocal();
   }
@@ -5768,6 +5832,395 @@ table.list .r{text-align:right}
     saveStore(); renderCost(); render(); toast('已更新 ' + sku);
   }
 
+
+  /* ================= 库存分析 ================= */
+  var invTab = 'spu';            // spu | sku
+  var invKeyword = '';
+  var invSortKey = 'turn';
+  var invSortDir = 1;
+  var curView = 'sales';
+
+  function invData() {
+    if (!store.inv || typeof store.inv !== 'object') store.inv = {};
+    if (!store.inv.rows || typeof store.inv.rows !== 'object') store.inv.rows = {};
+    if (!store.inv.names || typeof store.inv.names !== 'object') store.inv.names = {};
+    return store.inv;
+  }
+
+  function normHead(h) {
+    return String(h === null || h === undefined ? '' : h).replace(/[\s*＊]/g, '').toLowerCase();
+  }
+  function findHeaderRow(rows, keys) {
+    var best = 0, bestScore = -1;
+    var lim = Math.min(rows.length, 8);
+    for (var i = 0; i < lim; i++) {
+      var hs = (rows[i] || []).map(normHead);
+      var score = 0;
+      keys.forEach(function (k) {
+        var t = normHead(k);
+        for (var j = 0; j < hs.length; j++) if (hs[j] && hs[j].indexOf(t) >= 0) { score++; break; }
+      });
+      if (score > bestScore) { bestScore = score; best = i; }
+    }
+    return best;
+  }
+  function colOf(header, cands) {
+    var hs = (header || []).map(normHead);
+    var c, i;
+    for (c = 0; c < cands.length; c++) {
+      var t = normHead(cands[c]);
+      for (i = 0; i < hs.length; i++) if (hs[i] === t) return i;
+    }
+    for (c = 0; c < cands.length; c++) {
+      var t2 = normHead(cands[c]);
+      for (i = 0; i < hs.length; i++) if (hs[i] && hs[i].indexOf(t2) >= 0) return i;
+    }
+    return -1;
+  }
+
+  async function parseStock(file, kind) {
+    var rows = await readXlsx(file);
+    var skuC = kind === 'fbt' ? ['Reference code', 'Seller SKU', '产品SKU'] : ['产品SKU', 'Seller SKU', 'Reference code'];
+    var avC = kind === 'fbt' ? ['Available inventory', '可用库存'] : ['可用库存'];
+    var trC = kind === 'fbt' ? ['In Transit: Total Quantity', 'In Transit: Total'] : ['winit在途库存', '在途库存'];
+    var nmC = kind === 'fbt' ? ['Goods name'] : ['货物名称', '产品名称'];
+    var hi = findHeaderRow(rows, skuC.concat(avC));
+    var header = rows[hi] || [];
+    var iSku = colOf(header, skuC);
+    if (iSku < 0) throw new Error('没找到 SKU 列，请确认选的是' + (kind === 'fbt' ? ' FBT ' : ' ERP（Winit） ') + '库存表');
+    var iAv = colOf(header, avC), iTr = colOf(header, trC), iNm = colOf(header, nmC);
+    var out = {}, names = {}, used = 0;
+    for (var r = hi + 1; r < rows.length; r++) {
+      var row = rows[r] || [];
+      var sku = String(row[iSku] === null || row[iSku] === undefined ? '' : row[iSku]).trim().toUpperCase();
+      if (!sku || !/[A-Z]/.test(sku)) continue;
+      if (/^(SKU|SKUID|TOTAL|合计|小计)$/i.test(sku)) continue;
+      var av = iAv >= 0 ? num(row[iAv]) : 0;
+      var tr = iTr >= 0 ? num(row[iTr]) : 0;
+      var o = out[sku] || (out[sku] = { av: 0, tr: 0 });
+      o.av += av; o.tr += tr;
+      used++;
+      if (iNm >= 0 && kind === 'erp') {
+        var nm = String(row[iNm] === null || row[iNm] === undefined ? '' : row[iNm]).trim();
+        var spu = skuOfSellerSku(sku);
+        if (nm && !names[spu]) names[spu] = nm;
+      }
+    }
+    if (!used) throw new Error('表里没有读到有效库存数据');
+    return { rows: out, names: names, count: used };
+  }
+
+  async function uploadStock(file, kind) {
+    var box = document.getElementById('invPreview');
+    box.style.display = 'block';
+    box.className = 'preview';
+    box.innerHTML = '<span class="muted">解析中…</span>';
+    try {
+      var r = await parseStock(file, kind);
+      var inv = invData();
+      // 先清空该来源旧值，避免已下架 SKU 残留
+      Object.keys(inv.rows).forEach(function (sku) {
+        var v = inv.rows[sku] || (inv.rows[sku] = [0, 0, 0, 0]);
+        if (kind === 'fbt') { v[0] = 0; v[1] = 0; } else { v[2] = 0; v[3] = 0; }
+      });
+      Object.keys(r.rows).forEach(function (sku) {
+        var cur = inv.rows[sku] || (inv.rows[sku] = [0, 0, 0, 0]);
+        if (kind === 'fbt') { cur[0] = r.rows[sku].av; cur[1] = r.rows[sku].tr; }
+        else { cur[2] = r.rows[sku].av; cur[3] = r.rows[sku].tr; }
+      });
+      if (kind === 'erp') {
+        Object.keys(r.names).forEach(function (spu) { if (!inv.names[spu]) inv.names[spu] = r.names[spu]; });
+      }
+      var now = new Date();
+      var stamp = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2) +
+        ' ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+      inv.date = stamp.slice(0, 10);
+      if (kind === 'fbt') inv.fbtAt = stamp; else inv.erpAt = stamp;
+      saveStore();
+      renderInv();
+      box.className = 'preview ok';
+      box.innerHTML = '✓ ' + esc(file.name) + ' · 读取 ' + int(r.count) + ' 行 · 合并后共 ' + int(Object.keys(inv.rows).length) + ' 个 SKU';
+      toast((kind === 'fbt' ? 'FBT' : 'ERP') + ' 库存已更新');
+    } catch (e) {
+      box.className = 'preview err';
+      box.innerHTML = '⚠ ' + esc(e.message || e);
+    }
+  }
+
+  function recentSales(days) {
+    days = days || 14;
+    var map = {}, bysku = {}, span = { days: days, start: '', end: '' };
+    if (!allDays.length) return { map: map, bysku: bysku, span: span };
+    var end = allDays[allDays.length - 1];
+    var endT = new Date(end + 'T00:00:00').getTime();
+    var startT = endT - (days - 1) * 86400000;
+    span.end = end;
+    span.start = new Date(startT).toISOString().slice(0, 10);
+    allDays.forEach(function (dt) {
+      var t = new Date(dt + 'T00:00:00').getTime();
+      if (t < startT || t > endT) return;
+      var d = dayMap[dt];
+      if (!d || !d.products) return;
+      d.products.forEach(function (p) {
+        if (!p || p.placeholder) return;
+        var q = num(p.paid);
+        if (q > 0) {
+          var spu = skuOfSellerSku(p.sku);
+          map[spu] = (map[spu] || 0) + q;
+          bysku[p.sku] = (bysku[p.sku] || 0) + q;
+        }
+      });
+    });
+    return { map: map, bysku: bysku, span: span };
+  }
+
+  function invStatus(total, turn) {
+    if (num(total) <= 0) return { t: '断货', c: 'off' };
+    if (turn === null) return { t: '无销量', c: 'high' };
+    if (turn < 7) return { t: '偏紧', c: 'low' };
+    if (turn <= 30) return { t: '正常', c: 'ok' };
+    if (turn <= 60) return { t: '偏高', c: 'high' };
+    return { t: '积压', c: 'over' };
+  }
+
+  var INV_DAYS = 14;
+
+  function invSpuRows(sales) {
+    var inv = invData(), agg = {};
+    Object.keys(inv.rows).forEach(function (sku) {
+      var v = inv.rows[sku] || [0, 0, 0, 0];
+      var spu = skuOfSellerSku(sku);
+      var a = agg[spu] || (agg[spu] = { spu: spu, skuCount: 0, fbtAvail: 0, fbtTrans: 0, erpAvail: 0, erpTrans: 0, avail: 0, trans: 0, total: 0 });
+      a.skuCount++;
+      a.fbtAvail += num(v[0]); a.fbtTrans += num(v[1]);
+      a.erpAvail += num(v[2]); a.erpTrans += num(v[3]);
+    });
+    Object.keys(agg).forEach(function (spu) {
+      var a = agg[spu];
+      a.avail = a.fbtAvail + a.erpAvail;
+      a.trans = a.fbtTrans + a.erpTrans;
+      a.total = a.avail + a.trans;
+      var c = costOf(spu);
+      a.name = c.name || inv.names[spu] || spu;
+      a.sold = num((sales.map || {})[spu]);
+      a.perDay = a.sold / INV_DAYS;
+      a.turn = a.perDay > 0 ? a.total / a.perDay : null;
+      a.st = invStatus(a.total, a.turn);
+    });
+    return Object.keys(agg).map(function (k) { return agg[k]; });
+  }
+
+  function invSkuRows(sales) {
+    var inv = invData(), out = [];
+    Object.keys(inv.rows).forEach(function (sku) {
+      var v = inv.rows[sku] || [0, 0, 0, 0];
+      var spu = skuOfSellerSku(sku);
+      var c = costOf(spu);
+      var avail = num(v[0]) + num(v[2]), trans = num(v[1]) + num(v[3]);
+      out.push({
+        sku: sku, spu: spu, name: c.name || inv.names[spu] || spu,
+        fbtAvail: num(v[0]), fbtTrans: num(v[1]), erpAvail: num(v[2]), erpTrans: num(v[3]),
+        avail: avail, trans: trans, total: avail + trans,
+        sold: num((sales.bysku || {})[sku]), perDay: num((sales.bysku || {})[sku]) / INV_DAYS,
+        turn: num((sales.bysku || {})[sku]) > 0 ? (avail + trans) / (num((sales.bysku || {})[sku]) / INV_DAYS) : null,
+        st: invStatus(avail + trans, num((sales.bysku || {})[sku]) > 0 ? (avail + trans) / (num((sales.bysku || {})[sku]) / INV_DAYS) : null)
+      });
+    });
+    return out;
+  }
+
+  function invSummaryCard(rows, sales, inv) {
+    var totAvail = 0, totTrans = 0, totSold = 0, off = 0, tight = 0, over = 0;
+    rows.forEach(function (r) {
+      totAvail += r.avail; totTrans += r.trans; totSold += r.sold;
+      if (r.st.c === 'off') off++;
+      if (r.st.c === 'low') tight++;
+      if (r.st.c === 'over') over++;
+    });
+    var tot = totAvail + totTrans;
+    var perDayAll = totSold / INV_DAYS;
+    var turnAll = perDayAll > 0 ? tot / perDayAll : null;
+    var items = [
+      pstat('总库存', '<b>' + int(tot) + '</b> 件'),
+      pstat('海外可用', int(totAvail) + ' 件'),
+      pstat('海外在途', int(totTrans) + ' 件'),
+      pstat('近 ' + INV_DAYS + ' 日销量', int(totSold) + ' 件'),
+      pstat('日均销量', perDayAll.toFixed(1) + ' 件'),
+      pstat('整体周转天数', turnAll === null ? '—' : turnAll.toFixed(1) + ' 天'),
+      pstat('断货 / 偏紧', '<b class="down">' + off + '</b> / ' + tight + ' 个'),
+      pstat('积压商品', over + ' 个'),
+      pstat('覆盖 SKU', int(Object.keys(inv.rows).length) + ' 个')
+    ];
+    return '<section class="card panel month-card"><div class="panel-head"><b>库存概览 · 按商品</b>' +
+      '<span class="muted">销量窗口 ' + sales.span.start + ' ~ ' + sales.span.end + '</span></div>' +
+      '<div class="mini-grid">' + items.join('') + '</div></section>';
+  }
+
+  function renderInv() {
+    var inv = invData();
+    var sales = recentSales(INV_DAYS);
+
+    var meta = document.getElementById('invMeta');
+    if (!Object.keys(inv.rows).length) {
+      meta.textContent = '尚未导入库存，先导入 ERP 和 FBT 两份库存表';
+    } else {
+      meta.textContent = '基准 ' + (inv.date || '—') +
+        (inv.erpAt ? ' · ERP ' + inv.erpAt : ' · ERP 未导入') +
+        (inv.fbtAt ? ' · FBT ' + inv.fbtAt : ' · FBT 未导入');
+    }
+
+    if (!Object.keys(inv.rows).length) {
+      document.getElementById('invSummary').innerHTML = '';
+      document.getElementById('invCount').textContent = '';
+      document.getElementById('invHead').innerHTML = '';
+      document.getElementById('invBody').innerHTML = '<tr><td colspan="9" class="empty">还没有库存数据，点右上角导入 ERP / FBT 库存表</td></tr>';
+      document.getElementById('invNote').innerHTML = '';
+      return;
+    }
+
+    var spuRows = invSpuRows(sales);
+    document.getElementById('invSummary').innerHTML = invSummaryCard(spuRows, sales, inv);
+
+    var kw = invKeyword.toLowerCase();
+    var head = document.getElementById('invHead');
+    var body = document.getElementById('invBody');
+    var note = document.getElementById('invNote');
+
+    if (invTab === 'spu') {
+      var cols = [
+        { k: 'name', l: '商品', s: 1 },
+        { k: 'skuCount', l: 'SKU 数' },
+        { k: 'avail', l: '海外可用' },
+        { k: 'trans', l: '海外在途' },
+        { k: 'total', l: '总库存' },
+        { k: 'sold', l: '近 ' + INV_DAYS + ' 日销量' },
+        { k: 'perDay', l: '日均销量' },
+        { k: 'turn', l: '周转天数' },
+        { k: 'st', l: '状态', s: 1 }
+      ];
+      head.innerHTML = '<tr>' + cols.map(function (c) {
+        var arrow = c.k === invSortKey ? (invSortDir > 0 ? ' ▲' : ' ▼') : '';
+        return '<th class="' + (c.s ? 'l sortable' : 'r sortable') + '" data-ik="' + c.k + '">' + c.l + arrow + '</th>';
+      }).join('') + '</tr>';
+
+      var list = spuRows.filter(function (r) {
+        if (!kw) return true;
+        return (r.spu + ' ' + r.name).toLowerCase().indexOf(kw) >= 0;
+      });
+      list.sort(function (a, b) {
+        if (invSortKey === 'name') return String(a.name).localeCompare(String(b.name), 'zh') * invSortDir;
+        if (invSortKey === 'st') return String(a.st.t).localeCompare(String(b.st.t), 'zh') * invSortDir;
+        if (invSortKey === 'turn') {
+          var ta = a.turn === null ? Infinity : a.turn;
+          var tb = b.turn === null ? Infinity : b.turn;
+          if (ta === tb) return num(b.total) - num(a.total);
+          return (ta - tb) * invSortDir;
+        }
+        return (num(a[invSortKey]) - num(b[invSortKey])) * invSortDir;
+      });
+
+      document.getElementById('invCount').textContent = list.length + ' 个商品';
+      body.innerHTML = list.map(function (r) {
+        return '<tr>' +
+          '<td class="l name-cell"><span class="nm">' + esc(r.name) + '</span><span class="sku">' + esc(r.spu) + '</span></td>' +
+          '<td class="r">' + int(r.skuCount) + '</td>' +
+          '<td class="r">' + int(r.avail) + '</td>' +
+          '<td class="r">' + int(r.trans) + '</td>' +
+          '<td class="r"><b>' + int(r.total) + '</b></td>' +
+          '<td class="r">' + int(r.sold) + '</td>' +
+          '<td class="r">' + r.perDay.toFixed(1) + '</td>' +
+          '<td class="r"><b>' + (r.turn === null ? '—' : r.turn.toFixed(1)) + '</b></td>' +
+          '<td class="l"><span class="tag ' + r.st.c + '">' + r.st.t + '</span></td></tr>';
+      }).join('') || '<tr><td colspan="9" class="empty">没有匹配的商品</td></tr>';
+
+      note.innerHTML = '周转天数 ＝ 总库存 ÷ 近 ' + INV_DAYS + ' 日日均销量（日均 ＝ 近 ' + INV_DAYS + ' 日付费件数合计 ÷ ' + INV_DAYS + '，样品不计入销量）。' +
+        '海外可用 ＝ FBT 可用 ＋ ERP 可用；海外在途 ＝ FBT 在途 ＋ ERP 在途。库存为导入时点的账面值。';
+    } else {
+      head.innerHTML = '<tr>' +
+        '<th class="l sortable" data-ik="sku">SKU</th>' +
+        '<th class="l sortable" data-ik="name">商品</th>' +
+        '<th class="r sortable" data-ik="fbtAvail">FBT 可用</th>' +
+        '<th class="r sortable" data-ik="fbtTrans">FBT 在途</th>' +
+        '<th class="r sortable" data-ik="erpAvail">ERP 可用</th>' +
+        '<th class="r sortable" data-ik="erpTrans">ERP 在途</th>' +
+        '<th class="r sortable" data-ik="total">总库存</th>' +
+        '<th class="l">状态</th></tr>';
+
+      var l2 = invSkuRows(sales).filter(function (r) {
+        if (!kw) return true;
+        return (r.sku + ' ' + r.name + ' ' + r.spu).toLowerCase().indexOf(kw) >= 0;
+      });
+      l2.sort(function (a, b) {
+        if (invSortKey === 'sku' || invSortKey === 'name') {
+          return String(a[invSortKey]).localeCompare(String(b[invSortKey]), 'zh') * invSortDir;
+        }
+        var k = ['fbtAvail', 'fbtTrans', 'erpAvail', 'erpTrans', 'total'].indexOf(invSortKey) >= 0 ? invSortKey : 'total';
+        return (num(a[k]) - num(b[k])) * invSortDir;
+      });
+      document.getElementById('invCount').textContent = l2.length + ' 个 SKU';
+      body.innerHTML = l2.map(function (r) {
+        return '<tr>' +
+          '<td class="l"><span class="sku" style="font-size:12px">' + esc(r.sku) + '</span></td>' +
+          '<td class="l name-cell"><span class="nm" style="font-size:12.5px">' + esc(r.name) + '</span><span class="sku">' + esc(r.spu) + '</span></td>' +
+          '<td class="r">' + int(r.fbtAvail) + '</td>' +
+          '<td class="r">' + int(r.fbtTrans) + '</td>' +
+          '<td class="r">' + int(r.erpAvail) + '</td>' +
+          '<td class="r">' + int(r.erpTrans) + '</td>' +
+          '<td class="r"><b>' + int(r.total) + '</b></td>' +
+          '<td class="l"><span class="tag ' + r.st.c + '">' + r.st.t + '</span></td></tr>';
+      }).join('') || '<tr><td colspan="8" class="empty">没有匹配的 SKU</td></tr>';
+      note.innerHTML = '按 SKU（颜色尺码）展示，库存来自两份库存表；销量与周转只在「按商品」视图按商品汇总计算，SKU 级仅供参考。';
+    }
+  }
+
+  function bindInv() {
+    document.querySelectorAll('#viewTabs [data-view]').forEach(function (b) {
+      b.onclick = function () {
+        curView = b.dataset.view;
+        document.querySelectorAll('#viewTabs [data-view]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        document.getElementById('viewSales').style.display = curView === 'sales' ? '' : 'none';
+        document.getElementById('viewInv').style.display = curView === 'inv' ? '' : 'none';
+        document.querySelector('.dater').style.display = curView === 'sales' ? '' : 'none';
+        document.getElementById('btnUpdate').style.display = curView === 'sales' ? '' : 'none';
+        if (curView === 'inv') renderInv(); else render();
+        window.scrollTo(0, 0);
+      };
+    });
+    document.getElementById('fileErpStock').onchange = function (e) {
+      if (e.target.files[0]) uploadStock(e.target.files[0], 'erp');
+      e.target.value = '';
+    };
+    document.getElementById('fileFbtStock').onchange = function (e) {
+      if (e.target.files[0]) uploadStock(e.target.files[0], 'fbt');
+      e.target.value = '';
+    };
+    document.getElementById('invClear').onclick = function () {
+      if (!confirm('清空库存基准数据？（不影响销售数据）')) return;
+      store.inv = {};
+      saveStore(); renderInv(); toast('库存数据已清空');
+    };
+    document.querySelectorAll('#invTabs [data-itab]').forEach(function (b) {
+      b.onclick = function () {
+        invTab = b.dataset.itab;
+        document.querySelectorAll('#invTabs [data-itab]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        invSortKey = invTab === 'sku' ? 'total' : 'turn';
+        invSortDir = invTab === 'sku' ? -1 : 1;
+        renderInv();
+      };
+    });
+    document.getElementById('invHead').addEventListener('click', function (e) {
+      var th = e.target.closest('th');
+      if (!th || !th.dataset.ik) return;
+      if (invSortKey === th.dataset.ik) invSortDir = -invSortDir;
+      else { invSortKey = th.dataset.ik; invSortDir = (th.dataset.ik === 'name' || th.dataset.ik === 'sku') ? 1 : -1; }
+      renderInv();
+    });
+    document.getElementById('invSearch').oninput = function (e) {
+      invKeyword = e.target.value.trim();
+      renderInv();
+    };
+  }
+
   /* ---------- 其它 ---------- */
   var toastTimer = null;
   function toast(msg) {
@@ -5847,7 +6300,7 @@ table.list .r{text-align:right}
     };
     document.getElementById('btnSeed').onclick = function () {
       if (!confirm('清空本机新增/修改的数据与成本，恢复到内置历史？')) return;
-      store = { added: {}, deleted: [], cost: {} };
+      store = { added: {}, deleted: [], cost: {}, inv: store.inv || {} };
       saveStore(); rebuild(); render(); closeModal('modalUpdate');
       toast('已恢复内置数据');
     };
@@ -5948,6 +6401,8 @@ table.list .r{text-align:right}
     });
     document.getElementById('rangeStart').onchange = function () { renderProducts(); };
     document.getElementById('rangeEnd').onchange = function () { renderProducts(); };
+
+    bindInv();
 
     var rt = null;
     window.addEventListener('resize', function () {
