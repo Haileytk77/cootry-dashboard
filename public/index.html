@@ -5279,21 +5279,24 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
 
     var agg = {};
     function get(sku) {
-      return agg[sku] || (agg[sku] = { sku: sku, name: costOf(sku).name || sku, gmv: 0, paid: 0, adSpend: 0, adRev: 0 });
+      return agg[sku] || (agg[sku] = { sku: sku, name: costOf(sku).name || sku, gmv: 0, paid: 0, samples: 0, adSpend: 0, adRev: 0, gp: 0, ph: false });
     }
     days.forEach(function (d) {
       if (d.products) {
         d.products.forEach(function (p) {
-          if (p.placeholder) return;
           var a = get(p.sku);
-          a.gmv += num(p.rev); a.paid += num(p.paid);
+          if (p.placeholder) { a.ph = true; a.name = p.name; }
+          a.gmv += num(p.rev); a.paid += num(p.paid); a.samples += num(p.samples);
           a.adSpend += num(p.adSpend); a.adRev += num(p.adRev);
+          a.gp += num(p.gp);
         });
       } else {
         var u = d.unitsBySku || {}, s = d.samplesBySku || {};
         Object.keys(u).forEach(function (k) {
           var paid = Math.max(0, num(u[k]) - num(s[k] || 0));
-          if (paid > 0) get(k).paid += paid;
+          var a = get(k);
+          if (paid > 0) a.paid += paid;
+          if (num(s[k]) > 0) a.samples += num(s[k]);
         });
       }
     });
@@ -5306,15 +5309,19 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       { id: 'name', label: '商品', sort: 'name', l: 1 },
       { id: 'gmv', label: 'GMV', sort: 'gmv' },
       { id: 'paid', label: '出单件数', sort: 'paid' },
+      { id: 'samples', label: '样品件数', sort: 'samples' },
       { id: 'adSpend', label: '广告花费', sort: 'adSpend' },
       { id: 'adRev', label: '广告收入', sort: 'adRev' },
-      { id: 'adRoi', label: '广告ROI', sort: 'adRoi' }
+      { id: 'adRoi', label: '广告ROI', sort: 'adRoi' },
+      { id: 'gp', label: '毛利', sort: 'gp' },
+      { id: 'gpr', label: '毛利率', sort: 'gpr' }
     ];
     if (cols.every(function (c) { return c.sort !== sortKey; })) { sortKey = 'gmv'; sortDir = -1; }
 
     function sortVal(r, key) {
       if (key === 'name') return r.name || '';
       if (key === 'adRoi') return num(r.adSpend) ? num(r.adRev) / num(r.adSpend) : -1;
+      if (key === 'gpr') return num(r.gmv) ? num(r.gp) / num(r.gmv) : -99;
       return num(r[key]);
     }
     rows.sort(function (a, b) {
@@ -5331,8 +5338,10 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
 
     var tGmv = rows.reduce(function (a, b) { return a + num(b.gmv); }, 0);
     var tPaid = rows.reduce(function (a, b) { return a + num(b.paid); }, 0);
+    var tSamp = rows.reduce(function (a, b) { return a + num(b.samples); }, 0);
     var tSpend = rows.reduce(function (a, b) { return a + num(b.adSpend); }, 0);
     var tRev = rows.reduce(function (a, b) { return a + num(b.adRev); }, 0);
+    var tGp = rows.reduce(function (a, b) { return a + num(b.gp); }, 0);
 
     var html = rows.map(function (r) {
       var roi = num(r.adSpend) > 0 ? num(r.adRev) / num(r.adSpend) : null;
@@ -5342,9 +5351,12 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       return '<tr><td class="l name-cell"><span class="nm">' + esc(r.name) + '</span><span class="sku">' + esc(r.sku) + '</span></td>' +
         '<td class="r"><b>' + money(r.gmv) + '</b><span class="share-bar"><i style="width:' + (share * 100).toFixed(1) + '%"></i></span></td>' +
         '<td class="r">' + int(r.paid) + '</td>' +
+        '<td class="r">' + (num(r.samples) ? int(r.samples) : '—') + '</td>' +
         '<td class="r">' + money(r.adSpend) + '</td>' +
         '<td class="r">' + money(r.adRev) + '</td>' +
-        '<td class="r ' + roiCls + '">' + roiTxt + '</td></tr>';
+        '<td class="r ' + roiCls + '">' + roiTxt + '</td>' +
+        '<td class="r ' + (num(r.gp) >= 0 ? '' : 'down') + '">' + money(r.gp) + '</td>' +
+        '<td class="r muted">' + (num(r.gmv) ? pct(num(r.gp) / num(r.gmv)) : '—') + '</td></tr>';
     }).join('');
     document.getElementById('prodBody').innerHTML = html || '<tr><td colspan="' + cols.length + '" class="empty">' + (keyword ? '没有匹配的商品' : '该时段没有商品数据') + '</td></tr>';
 
@@ -5352,14 +5364,18 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       '<tr class="sum"><td class="l">合计</td>' +
       '<td class="r"><b>' + money(tGmv) + '</b></td>' +
       '<td class="r">' + int(tPaid) + '</td>' +
+      '<td class="r">' + (tSamp ? int(tSamp) : '—') + '</td>' +
       '<td class="r">' + money(tSpend) + '</td>' +
       '<td class="r"><b>' + money(tRev) + '</b></td>' +
-      '<td class="r">' + (tSpend > 0 ? (tRev / tSpend).toFixed(2) : '—') + '</td></tr>';
+      '<td class="r">' + (tSpend > 0 ? (tRev / tSpend).toFixed(2) : '—') + '</td>' +
+      '<td class="r"><b>' + money(tGp) + '</b></td>' +
+      '<td class="r">' + (tGmv ? pct(tGp / tGmv) : '—') + '</td></tr>';
 
     document.getElementById('prodCount').textContent = rows.length + ' 个商品';
     document.getElementById('rangeMeta').textContent = '区间 ' + days.length + ' 天（' + detailDays + ' 天有订单明细）';
     document.getElementById('prodNote').textContent =
-      'GMV、广告花费/收入与广告 ROI 仅统计有订单明细的日期；仅有店铺汇总的日期只并入出单件数，其逐商品收入与广告暂无法拆分。广告 ROI＝广告收入 ÷ 广告花费。';
+      'GMV、样品件数、毛利/毛利率、广告花费/收入与广告 ROI 仅统计有订单明细的日期；仅有店铺汇总的日期只并入出单件数与样品件数，其逐商品收入、成本与广告暂无法拆分。' +
+      '毛利与毛利率沿用每日明细的口径（收入 − 产品成本 − 物流 − 样品成本 − 联盟佣金 − 广告花费 − GMV×19%），区间为逐日汇总。广告 ROI＝广告收入 ÷ 广告花费。';
   }
 
   /* ---------- 主渲染 ---------- */
