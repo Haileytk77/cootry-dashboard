@@ -18,7 +18,7 @@ function getPool() {
 const DOC_KEY = 'main';
 
 function emptyDoc() {
-  return { added: {}, deleted: [], cost: {} };
+  return { added: {}, deleted: [], cost: {}, inv: {} };
 }
 
 function sendJson(res, code, obj) {
@@ -59,6 +59,7 @@ module.exports = async function handler(req, res) {
       doc.added = doc.added || {};
       doc.deleted = doc.deleted || [];
       doc.cost = doc.cost || {};
+      doc.inv = doc.inv || {};
       return sendJson(res, 200, doc);
     }
 
@@ -66,7 +67,8 @@ module.exports = async function handler(req, res) {
       const doc = {
         added: body.added && typeof body.added === 'object' ? body.added : {},
         deleted: Array.isArray(body.deleted) ? body.deleted : [],
-        cost: body.cost && typeof body.cost === 'object' ? body.cost : {}
+        cost: body.cost && typeof body.cost === 'object' ? body.cost : {},
+        inv: body.inv && typeof body.inv === 'object' ? body.inv : {}
       };
       await db.query(
         `INSERT INTO kv (key, value, updated_at)
