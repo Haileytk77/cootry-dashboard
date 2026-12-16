@@ -440,8 +440,8 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       </div>
     </div>
     <div class="note" id="invTip" style="margin-top:0">
-      每周一各导入一次即可：ERP 取「可用库存／winit在途库存」，FBT 取「Available inventory／In Transit」，
-      两个文件互不覆盖，可分别重传。库存按 SKU（颜色尺码）汇总到商品。
+      每周一各导入一次即可：ERP 取「可用库存*／winit在途库存*」，FBT 取「Available inventory／In Transit: Shipped Quantity」，
+      两个文件互不覆盖，可分别重传。导入时先把 SKU（颜色尺码）换算成 SPU，再按商品汇总。
     </div>
     <div class="preview" id="invPreview" style="display:none"></div>
   </section>
