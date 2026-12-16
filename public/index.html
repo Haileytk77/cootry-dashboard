@@ -7064,6 +7064,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     bind();
     syncUiDom();
     if (curView === 'inv') setView('inv'); else render();
+    document.body.classList.remove('loading');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
