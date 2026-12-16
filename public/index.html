@@ -5279,7 +5279,8 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
 
     var agg = {};
     function get(sku) {
-      return agg[sku] || (agg[sku] = { sku: sku, name: costOf(sku).name || sku, gmv: 0, paid: 0, samples: 0, adSpend: 0, adRev: 0, gp: 0, ph: false });
+      var nm = costOf(sku).name || ((store.inv && store.inv.names) ? store.inv.names[sku] : '') || sku;
+      return agg[sku] || (agg[sku] = { sku: sku, name: nm, gmv: 0, paid: 0, samples: 0, adSpend: 0, adRev: 0, gp: 0, ph: false });
     }
     days.forEach(function (d) {
       if (d.products) {
