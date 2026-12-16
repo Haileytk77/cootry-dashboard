@@ -292,6 +292,8 @@ table.list .r{text-align:right}
 .viewtabs button{font:inherit;font-size:12.5px;background:none;border:0;color:var(--muted);cursor:pointer;padding:6px 13px;border-radius:8px;white-space:nowrap}
 .viewtabs button.on{background:#fff;color:var(--accent);box-shadow:0 1px 3px rgba(16,24,40,.1);font-weight:650}
 .inv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.inv-bar label.datum{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0}
+.inv-bar label.datum input{font:inherit;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
 .inv-bar label.btn{position:relative;overflow:hidden;margin:0}
 .inv-bar label.btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:20px;font-weight:600;white-space:nowrap}
@@ -434,6 +436,9 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         <span class="muted" id="invMeta" style="font-size:12px;margin-left:8px">尚未导入库存</span>
       </div>
       <div class="inv-bar">
+        <label class="datum">库存基准日
+          <input type="date" id="invBase">
+        </label>
         <label class="btn">导入 ERP 库存表<input type="file" id="fileErpStock" accept=".xlsx"></label>
         <label class="btn">导入 FBT 库存表<input type="file" id="fileFbtStock" accept=".xlsx"></label>
         <button class="btn" id="invClear" style="color:#c9483e">清空</button>
@@ -5440,7 +5445,8 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       iQty = idxOf(header, ['Quantity']), iAmt = idxOf(header, ['Order Amount']),
       iTax = idxOf(header, ['Taxes']), iPlat = idxOf(header, ['SKU Platform Discount']),
       iSub = idxOf(header, ['SKU Subtotal After Discount']),
-      iPaid = idxOf(header, ['Paid Time']), iCreated = idxOf(header, ['Created Time']);
+      iPaid = idxOf(header, ['Paid Time']), iCreated = idxOf(header, ['Created Time']),
+      iFul = idxOf(header, ['Fulfillment Type', 'Fulfillment type', 'Fulfillment']);
     if (iOid < 0 || iSku < 0 || iQty < 0) throw new Error('订单表缺少必要列（Order ID / Seller SKU / Quantity）');
     var orderMap = {}, dates = {}, names = {}, idMap = {};
     rows.slice(1).forEach(function (r) {
@@ -5453,7 +5459,9 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       var tax = iTax >= 0 ? toNum(r[iTax]) : 0;
       var plat = iPlat >= 0 ? toNum(r[iPlat]) : 0;
       var sub = iSub >= 0 ? toNum(r[iSub]) : amt;
-      (orderMap[oid] = orderMap[oid] || []).push({ sku: sku, qty: qty, amt: amt, tax: tax, plat: plat, sub: sub });
+      var fulRaw = iFul >= 0 ? String(r[iFul] || '') : '';
+      var ful = /tiktok/i.test(fulRaw) ? 'fbt' : (fulRaw ? 'erp' : 'unk');
+      (orderMap[oid] = orderMap[oid] || []).push({ sku: sku, qty: qty, amt: amt, tax: tax, plat: plat, sub: sub, ful: ful });
       var nm = String(r[iName] || '').trim();
       if (nm) names[normName(nm)] = sku;
       var pid = iPid >= 0 ? String(r[iPid] || '').trim() : '';
@@ -5474,8 +5482,9 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         var w = x.sub + x.plat;
         var share = wSum > 0 ? w / wSum : 1 / rs.length;
         var rev = orderGmv * share;
-        var p = prod[x.sku] || (prod[x.sku] = { sku: x.sku, units: 0, paid: 0, samples: 0, rev: 0 });
+        var p = prod[x.sku] || (prod[x.sku] = { sku: x.sku, units: 0, paid: 0, samples: 0, rev: 0, fbt: 0, erp: 0, unk: 0 });
         p.units += x.qty; p.rev += rev;
+        p[x.ful] = (p[x.ful] || 0) + x.qty;   // 出库渠道：fbt=平台仓，erp=自发货仓
         if (isSample) p.samples += x.qty; else p.paid += x.qty;
       });
       units += rs.reduce(function (a, x) { return a + x.qty; }, 0);
@@ -5557,6 +5566,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       var p = o.prod[sku], c = costOf(sku);
       prods.push({
         sku: sku, name: c.name || sku, units: p.units, paid: p.paid, samples: p.samples,
+        fbt: num(p.fbt), erp: num(p.erp), unk: num(p.unk),
         rev: +p.rev.toFixed(2), gp: 0, adSpend: 0, adRev: 0, com: 0, affRev: 0
       });
     });
@@ -5988,6 +5998,9 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       var stamp = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2) +
         ' ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
       inv.date = stamp.slice(0, 10);
+      var fm = String(file.name || '').match(/(20\d{2})[-_]?(\d{2})[-_]?(\d{2})/);
+      if (fm) inv.base = fm[1] + '-' + fm[2] + '-' + fm[3];
+      else if (!inv.base) inv.base = inv.date;
       if (kind === 'fbt') inv.fbtAt = stamp; else inv.erpAt = stamp;
       rebuildInvSpu();
       saveStore();
@@ -6028,6 +6041,35 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     return { map: map, bysku: bysku, span: span };
   }
 
+  function invBaseDate() {
+    var inv = invData();
+    return inv.base || inv.date || '';
+  }
+
+  // 基准日之后（不含基准日）的出库：FBT 单扣 FBT 仓，自发货单扣 ERP 仓
+  function invOutflow() {
+    var base = invBaseDate();
+    var out = { fbt: {}, erp: {}, unk: {}, days: 0, total: 0 };
+    allDays.forEach(function (dt) {
+      if (base && dt <= base) return;
+      var d = dayMap[dt];
+      if (!d || !d.products) return;
+      var any = false;
+      d.products.forEach(function (p) {
+        if (!p || p.placeholder) return;
+        var key = invSpuOf(p.sku);
+        var f = num(p.fbt), e = num(p.erp), u = num(p.unk);
+        if (f + e + u <= 0) u = num(p.units);   // 早期数据没有 Fulfillment 列，记作渠道未识别
+        if (f) { out.fbt[key] = (out.fbt[key] || 0) + f; any = true; }
+        if (e) { out.erp[key] = (out.erp[key] || 0) + e; any = true; }
+        if (u) { out.unk[key] = (out.unk[key] || 0) + u; any = true; }
+        out.total += f + e + u;
+      });
+      if (any) out.days++;
+    });
+    return out;
+  }
+
   function invStatus(total, turn) {
     if (num(total) <= 0) return { t: '断货', c: 'off' };
     if (turn === null) return { t: '无销量', c: 'high' };
@@ -6038,19 +6080,26 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
 
   var INV_DAYS = 14;
 
-  function invSpuRows(sales) {
+  function invSpuRows(sales, outs) {
     var inv = invData();
     var agg = inv.spu && Object.keys(inv.spu).length ? inv.spu : rebuildInvSpu();
-    var out = [];
+    outs = outs || { fbt: {}, erp: {}, unk: {} };
+    var rows = [];
     Object.keys(agg).forEach(function (spu) {
       var a = agg[spu];
+      var oF = num((outs.fbt || {})[spu]), oE = num((outs.erp || {})[spu]), oU = num((outs.unk || {})[spu]);
       var r = {
         spu: spu, skuCount: num(a.n),
-        fbtAvail: num(a.fbtAv), fbtTrans: num(a.fbtTr),
-        erpAvail: num(a.erpAv), erpTrans: num(a.erpTr)
+        baseFbt: num(a.fbtAv), baseErp: num(a.erpAv), baseTrans: num(a.fbtTr) + num(a.erpTr),
+        outFbt: oF, outErp: oE, outUnk: oU, out: oF + oE + oU,
+        fbtTrans: num(a.fbtTr), erpTrans: num(a.erpTr)
       };
+      r.fbtAvail = r.baseFbt - oF;
+      r.erpAvail = r.baseErp - oE;
+      r.baseAvail = r.baseFbt + r.baseErp;
       r.avail = r.fbtAvail + r.erpAvail;
       r.trans = r.fbtTrans + r.erpTrans;
+      r.baseTotal = r.baseAvail + r.trans;
       r.total = r.avail + r.trans;
       var c = costOf(spu);
       r.name = c.name || inv.names[spu] || spu;
@@ -6058,9 +6107,9 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       r.perDay = r.sold / INV_DAYS;
       r.turn = r.perDay > 0 ? r.total / r.perDay : null;
       r.st = invStatus(r.total, r.turn);
-      out.push(r);
+      rows.push(r);
     });
-    return out;
+    return rows;
   }
 
   function invSkuRows(sales) {
@@ -6069,14 +6118,17 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       var v = inv.rows[sku] || [0, 0, 0, 0];
       var spu = invSpuOf(sku);
       var c = costOf(spu);
-      var avail = num(v[0]) + num(v[2]), trans = num(v[1]) + num(v[3]);
+      var trans = num(v[1]) + num(v[3]);
+      var avail = num(v[0]) + num(v[2]);
+      var sold = num((sales.bysku || {})[sku]);
+      var total = avail + trans;
       out.push({
         sku: sku, spu: spu, name: c.name || inv.names[spu] || spu,
         fbtAvail: num(v[0]), fbtTrans: num(v[1]), erpAvail: num(v[2]), erpTrans: num(v[3]),
-        avail: avail, trans: trans, total: avail + trans,
-        sold: num((sales.bysku || {})[sku]), perDay: num((sales.bysku || {})[sku]) / INV_DAYS,
-        turn: num((sales.bysku || {})[sku]) > 0 ? (avail + trans) / (num((sales.bysku || {})[sku]) / INV_DAYS) : null,
-        st: invStatus(avail + trans, num((sales.bysku || {})[sku]) > 0 ? (avail + trans) / (num((sales.bysku || {})[sku]) / INV_DAYS) : null)
+        avail: avail, trans: trans, total: total,
+        sold: sold, perDay: sold / INV_DAYS,
+        turn: sold > 0 ? total / (sold / INV_DAYS) : null,
+        st: invStatus(total, sold > 0 ? total / (sold / INV_DAYS) : null)
       });
     });
     return out;
@@ -6094,45 +6146,57 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     var tot = totAvail + totTrans;
     var perDayAll = totSold / INV_DAYS;
     var turnAll = perDayAll > 0 ? tot / perDayAll : null;
+    var outAll = 0, outF = 0, outE = 0, outU = 0;
+    rows.forEach(function (r) {
+      outAll += num(r.out); outF += num(r.outFbt); outE += num(r.outErp); outU += num(r.outUnk);
+    });
+    var base = invBaseDate();
     var items = [
-      pstat('总库存', '<b>' + int(tot) + '</b> 件'),
-      pstat('海外可用', int(totAvail) + ' 件'),
+      pstat('现总库存', '<b>' + int(tot) + '</b> 件'),
+      pstat('海外可用（现）', int(totAvail) + ' 件'),
       pstat('海外在途', int(totTrans) + ' 件'),
+      pstat('基准日之后出库', outAll ? '<b class="down">-' + int(outAll) + '</b> 件' : '0 件'),
       pstat('近 ' + INV_DAYS + ' 日销量', int(totSold) + ' 件'),
       pstat('日均销量', perDayAll.toFixed(1) + ' 件'),
       pstat('整体周转天数', turnAll === null ? '—' : turnAll.toFixed(1) + ' 天'),
       pstat('断货 / 偏高', '<b class="down">' + off + '</b> / ' + high + ' 个'),
-      pstat('积压商品', over + ' 个'),
-      pstat('周转正常', ok + ' 个')
+      pstat('积压商品', over + ' 个')
     ];
+    var sub = '基准日 ' + (base || '—') + ' · 基准库存 ' + int(rows.reduce(function (a, r) { return a + num(r.baseTotal); }, 0)) +
+      ' → 现 ' + int(tot) + '（出库 FBT ' + int(outF) + ' / ERP ' + int(outE) + (outU ? ' / 未识别 ' + int(outU) : '') + '）' +
+      ' · 销量窗口 ' + sales.span.start + ' ~ ' + sales.span.end;
     return '<section class="card panel month-card"><div class="panel-head"><b>库存概览 · 按商品</b>' +
-      '<span class="muted">销量窗口 ' + sales.span.start + ' ~ ' + sales.span.end + '</span></div>' +
+      '<span class="muted">' + sub + '</span></div>' +
       '<div class="mini-grid">' + items.join('') + '</div></section>';
   }
 
   function renderInv() {
     var inv = invData();
     var sales = recentSales(INV_DAYS);
+    var outs = invOutflow();
+    var baseEl = document.getElementById('invBase');
+    if (baseEl && baseEl.value !== invBaseDate()) baseEl.value = invBaseDate();
 
     var meta = document.getElementById('invMeta');
     if (!Object.keys(inv.rows).length) {
       meta.textContent = '尚未导入库存，先导入 ERP 和 FBT 两份库存表';
     } else {
-      meta.textContent = '基准 ' + (inv.date || '—') +
+      meta.textContent = '导出时点 ' + (inv.erpAt || inv.fbtAt || inv.date || '—') +
         (inv.erpAt ? ' · ERP ' + inv.erpAt : ' · ERP 未导入') +
-        (inv.fbtAt ? ' · FBT ' + inv.fbtAt : ' · FBT 未导入');
+        (inv.fbtAt ? ' · FBT ' + inv.fbtAt : ' · FBT 未导入') +
+        (outs.days ? ' · 基准日之后已扣 ' + outs.days + ' 天出库' : ' · 基准日之后暂无出库');
     }
 
     if (!Object.keys(inv.rows).length) {
       document.getElementById('invSummary').innerHTML = '';
       document.getElementById('invCount').textContent = '';
       document.getElementById('invHead').innerHTML = '';
-      document.getElementById('invBody').innerHTML = '<tr><td colspan="9" class="empty">还没有库存数据，点右上角导入 ERP / FBT 库存表</td></tr>';
+      document.getElementById('invBody').innerHTML = '<tr><td colspan="10" class="empty">还没有库存数据，点右上角导入 ERP / FBT 库存表</td></tr>';
       document.getElementById('invNote').innerHTML = '';
       return;
     }
 
-    var spuRows = invSpuRows(sales);
+    var spuRows = invSpuRows(sales, outs);
     document.getElementById('invSummary').innerHTML = invSummaryCard(spuRows, sales, inv);
 
     var kw = invKeyword.toLowerCase();
@@ -6146,6 +6210,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         { k: 'skuCount', l: 'SKU 数' },
         { k: 'avail', l: '海外可用' },
         { k: 'trans', l: '海外在途' },
+        { k: 'out', l: '期间出库' },
         { k: 'total', l: '总库存' },
         { k: 'sold', l: '近 ' + INV_DAYS + ' 日销量' },
         { k: 'perDay', l: '日均销量' },
@@ -6180,16 +6245,21 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
           '<td class="r">' + int(r.skuCount) + '</td>' +
           '<td class="r">' + int(r.avail) + '</td>' +
           '<td class="r">' + int(r.trans) + '</td>' +
+          '<td class="r">' + (r.out ? '-' + int(r.out) : '—') + '</td>' +
           '<td class="r"><b>' + int(r.total) + '</b></td>' +
           '<td class="r">' + int(r.sold) + '</td>' +
           '<td class="r">' + r.perDay.toFixed(1) + '</td>' +
           '<td class="r"><b>' + (r.turn === null ? '—' : r.turn.toFixed(1)) + '</b></td>' +
           '<td class="l"><span class="tag ' + r.st.c + '">' + r.st.t + '</span></td></tr>';
-      }).join('') || '<tr><td colspan="9" class="empty">没有匹配的商品</td></tr>';
+      }).join('') || '<tr><td colspan="10" class="empty">没有匹配的商品</td></tr>';
 
-      note.innerHTML = '周转天数 ＝ 总库存 ÷ 近 ' + INV_DAYS + ' 日日均销量（日均 ＝ 近 ' + INV_DAYS + ' 日付费件数合计 ÷ ' + INV_DAYS + '，样品不计入销量）。' +
+      var unkAll = 0;
+      list.forEach(function (r) { unkAll += num(r.outUnk); });
+      note.innerHTML = (unkAll ? '<b style="color:#b4741a">有 ' + int(unkAll) + ' 件出库无法判断渠道</b>（那几天的订单表没有 Fulfillment Type 列），这部分只计入「期间出库」，没有扣到 FBT / ERP 具体仓；重新导入那天的订单表即可归位。' : '') +
+        '周转天数 ＝ 总库存 ÷ 近 ' + INV_DAYS + ' 日日均销量（日均 ＝ 近 ' + INV_DAYS + ' 日付费件数合计 ÷ ' + INV_DAYS + '，样品不计入销量）。' +
         '海外可用 ＝ FBT 可用 ＋ ERP 可用；海外在途 ＝ FBT 在途（Shipped）＋ ERP 在途。所有数字都先把 SKU 换算成 SPU 再汇总，库存为导入时点的账面值。' +
-        '状态：周转 ≤60 天为正常，60–90 天偏高，90 天及以上为积压。';
+        '状态：周转 ≤60 天为正常，60–90 天偏高，90 天及以上为积压。' +
+        '现库存 ＝ 基准库存 − 基准日之后（不含当天）的出库件数（含样品）：Fulfillment by TikTok Shop 的单扣 FBT，其余扣 ERP。改上面的「库存基准日」可调整扣减起点。';
     } else {
       head.innerHTML = '<tr>' +
         '<th class="l sortable" data-ik="sku">SKU</th>' +
@@ -6248,6 +6318,14 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     document.getElementById('fileFbtStock').onchange = function (e) {
       if (e.target.files[0]) uploadStock(e.target.files[0], 'fbt');
       e.target.value = '';
+    };
+    var baseInput = document.getElementById('invBase');
+    if (baseInput) baseInput.onchange = function () {
+      var v = baseInput.value;
+      if (!v) return;
+      invData().base = v;
+      saveStore(); renderInv();
+      toast('库存基准日已改为 ' + v);
     };
     document.getElementById('invClear').onclick = function () {
       if (!confirm('清空库存基准数据？（不影响销售数据）')) return;
