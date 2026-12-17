@@ -195,10 +195,29 @@ td.drill-cell{background:#f8fafd;padding:0 12px 10px}
 }
 .search:focus{background:#fff;border-color:#c9c7f2;box-shadow:0 0 0 3px rgba(75,69,214,.08)}
 .table-wrap{overflow-x:auto;padding:0 6px 4px}
+.table-wrap.tall{max-height:calc(100vh - 300px);overflow:auto}
+.table-wrap.tall tfoot td{position:sticky;bottom:0;z-index:3;background:#f7f8fc;
+  box-shadow:0 -1px 0 var(--line),0 -10px 16px -12px rgba(15,20,35,.28)}
+/* 指标口径提示气泡 */
+table.data th[data-tip]{position:sticky;cursor:help}
+table.data th[data-tip]::after{
+  content:attr(data-tip);position:absolute;left:0;top:calc(100% + 2px);z-index:40;
+  width:250px;white-space:normal;text-align:left;line-height:1.6;font-weight:400;
+  font-size:11.5px;color:#fff;background:#1b1f2a;border-radius:9px;padding:9px 11px;
+  box-shadow:0 10px 24px rgba(15,20,35,.22);opacity:0;visibility:hidden;transform:translateY(-3px);
+  transition:opacity .14s,transform .14s;pointer-events:none
+}
+table.data th[data-tip]:hover::after{opacity:1;visibility:visible;transform:translateY(0)}
+table.data th[data-tip].tip-r::after{left:auto;right:0}
+table.data th .q{
+  display:inline-block;width:11px;height:11px;line-height:11px;text-align:center;border-radius:50%;
+  background:#eeeef8;color:#9c98c9;font-size:8.5px;margin-left:4px;vertical-align:1.5px;font-weight:600
+}
+table.data th[data-tip]:hover .q{background:var(--accent-soft);color:var(--accent)}
 table.data{width:100%;border-collapse:collapse;font-size:13px}
 table.data th{
   font-size:11.5px;color:var(--muted);font-weight:500;padding:9px 12px;white-space:nowrap;
-  border-bottom:1px solid var(--line);background:#fcfcfd;position:sticky;top:0
+  border-bottom:1px solid var(--line);background:#fcfcfd;position:sticky;top:0;z-index:2
 }
 table.data th.sortable{cursor:pointer;user-select:none}
 table.data th.sortable:hover{color:var(--accent)}
@@ -463,7 +482,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       <label>结束 <input type="date" id="rangeEnd"></label>
       <span class="muted" id="rangeMeta"></span>
     </div>
-    <div class="table-wrap">
+    <div class="table-wrap tall">
       <table class="data">
         <thead id="prodHead"></thead>
         <tbody id="prodBody"></tbody>
@@ -4910,12 +4929,42 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   }
 
   /* ---------- 渲染：KPI ---------- */
+  var CARD_TIPS = [
+    ['客单价', '客单价 ＝ 收入 ÷ 付费订单数（已剔除样品订单）。'],
+    ['广告 ROI', '广告 ROI ＝ 广告收入 ÷ 广告花费。'],
+    ['联盟 ROI', '联盟 ROI ＝ 联盟归因 GMV ÷ 联盟佣金。'],
+    ['利润率', '利润率 ＝ 毛利 ÷ 收入。'],
+    ['总 GMV', '总 GMV ＝ 区间内收入合计（订单成交额 − 税 ＋ 平台补贴/折扣，按单号去重）。'],
+    ['总利润', '总利润 ＝ 毛利合计，口径同每日明细（收入 − 产品成本 − 物流 − 样品 − 联盟佣金 − 广告花费 − 收入×19%）。'],
+    ['样品费用', '样品费用 ＝ 寄样件数 × （产品成本 ＋ 物流成本）。'],
+    ['出单件数', '出单件数 ＝ 付费件数，不含样品。'],
+    ['样品件数', '样品件数 ＝ 寄出的样品件数。'],
+    ['现总库存', '现总库存 ＝ 海外可用（现）＋ 海外在途，已扣除基准日之后的出库。'],
+    ['海外可用', '海外可用 ＝ FBT 可售 ＋ ERP 可售。'],
+    ['海外在途', '海外在途 ＝ FBT 在途（Shipped）＋ ERP 在途。'],
+    ['基准日之后出库', '基准日之后（不含当天）的出库件数，含样品；FBT 单扣 FBT，自发货单扣 ERP。'],
+    ['近 ', '近 14 日销量 ＝ 最近 14 天付费件数合计，不含样品。'],
+    ['日均销量', '日均销量 ＝ 近 14 日销量 ÷ 14。'],
+    ['整体周转', '整体周转天数 ＝ 总库存 ÷ 日均销量。≤60 正常、60–90 偏高、≥90 积压。'],
+    ['断货', '断货：总库存 ≤ 0（或近 14 日无销量）；偏高：周转 60–90 天。'],
+    ['积压', '积压：周转天数 ≥ 90 天的商品数。']
+  ];
+  function cardTip(label) {
+    label = String(label || '');
+    for (var i = 0; i < CARD_TIPS.length; i++) {
+      if (label.indexOf(CARD_TIPS[i][0]) >= 0) return CARD_TIPS[i][1];
+    }
+    return '';
+  }
+
   function pstat(label, value) {
-    return '<div class="pstat"><div class="l">' + label + '</div><div class="v">' + value + '</div></div>';
+    var tip = cardTip(label);
+    return '<div class="pstat"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><div class="l">' + label + '</div><div class="v">' + value + '</div></div>';
   }
   function miniStat(label, value, d) {
     var dd = d && d.text !== '—' ? '<div class="d ' + d.cls + '">' + d.text + (d.abs ? '<i>' + d.abs + '</i>' : '') + '</div>' : '<div class="d flat">—</div>';
-    return '<div class="mini"><div class="l">' + label + '</div><div class="v">' + value + '</div>' + dd + '</div>';
+    var tip = cardTip(label);
+    return '<div class="mini"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><div class="l">' + label + '</div><div class="v">' + value + '</div>' + dd + '</div>';
   }
   function panel(title, sub, minis) {
     return '<section class="card panel"><div class="panel-head"><b>' + title + '</b><span class="muted">' + sub + '</span></div>' +
@@ -5353,6 +5402,53 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     return o;
   }
 
+  /* ---------- 指标口径提示 ---------- */
+  var TIPS = {
+    // 商品明细
+    name: '商品（SPU）名称与编码；同一商品的各颜色尺码在订单里不区分。',
+    units: '出单件数＝当天付费件数（订单按单号去重后统计，不含样品）。',
+    uchg: '件数环比＝与前一天相比的变化：▲ 上涨，▼ 下降，— 持平或无可比数据。',
+    rev: '收入＝订单成交额（AA）− 税 ＋ 平台补贴/折扣，按单号去重后逐商品汇总。',
+    rchg: '收入环比＝与前一天相比的变化。',
+    gp: '毛利＝收入 − 产品成本 − 物流成本 − 样品成本 − 联盟佣金 − 广告花费 − 收入×19%。19% ＝ 平台佣金 6% ＋ 支付手续费 1% ＋ 预计退款 10% ＋ 退货物流 1% ＋ 合资营销 1%。',
+    gpr: '毛利率＝毛利 ÷ 收入。',
+    adSpend: '广告花费来自广告报表，按商品ID优先归属；其次按商品名、「广告计划名里的 SKU 编码」匹配。',
+    adRev: '广告收入＝广告报表里归因到该商品的成交额。',
+    adRoi: '广告 ROI＝广告收入 ÷ 广告花费。≥1 表示广告带回的收入能覆盖花费；— 表示当天没有广告花费。',
+    adchg: 'ROI 环比＝与前一天 ROI 的差额。',
+    com: '联盟佣金＋达人归因佣金，来自联盟报表，按商品归集。',
+    samples: '样品＝当天寄出的样品件数；样品成本按 (产品成本＋物流成本) × 件数 计入毛利。',
+    ushare: '件数占比＝该商品出单件数 ÷ 当天总出单件数。',
+    // 时段汇总
+    gmv: '时段 GMV＝区间内「有逐商品明细」的日期逐日收入之和。',
+    paid: '区间出单件数＝逐日付费件数累加（不含样品）。',
+    // 库存 · 按商品
+    skuCount: '该商品在 ERP / FBT 库存表里出现的 SKU（颜色尺码）数量。',
+    avail: '海外可用 ＝ FBT 可售（Available inventory）＋ ERP 可售（可用库存*）。',
+    trans: '海外在途 ＝ FBT 在途（In Transit: Shipped Quantity）＋ ERP 在途（winit在途库存*）。',
+    out: '基准日之后（不含当天）的出库件数，含样品。Fulfillment by TikTok Shop 的单扣 FBT，其余扣 ERP。点数字可看逐日明细。',
+    total: '总库存 ＝ 海外可用 ＋ 海外在途。',
+    sold: '近 14 日销量＝最近 14 天付费件数合计（不含样品）。',
+    perDay: '日均销量＝近 14 日销量 ÷ 14。',
+    turn: '周转天数＝总库存 ÷ 日均销量。≤60 天正常，60–90 天偏高，90 天及以上为积压。',
+    st: '状态：断货（总库存≤0）、无销量（近 14 日无出单）、正常、偏高、积压。',
+    // 库存 · 按 SKU
+    fbtAvail: 'FBT（Fulfillment by TikTok Shop）当前可售库存。',
+    fbtTrans: 'FBT 在途：In Transit: Shipped Quantity，即已发出但还没入库的数量。',
+    erpAvail: 'ERP（Winit 海外仓）可用库存，取「可用库存*」列。',
+    erpTrans: 'ERP 在途，取「winit在途库存*」列。',
+    spuSold: '销量按商品（SPU）统计——订单表里同一商品的各颜色尺码不分开，所以这里显示该 SPU 的合计。'
+  };
+  function tipAttr(key, idx, total) {
+    var t = TIPS[key];
+    if (!t) return '';
+    var cls = (idx >= total - 2) ? ' tip-r' : '';
+    return ' data-tip="' + esc(t) + '" class="tip' + cls + '"';
+  }
+  function thLabel(key, label) {
+    return TIPS[key] ? label + '<span class="q">?</span>' : label;
+  }
+
   function renderProducts() {
     document.getElementById('rangeBar').style.display = prodTab === 'range' ? 'flex' : 'none';
     if (prodTab === 'range') { renderRange(); return; }
@@ -5395,10 +5491,15 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
 
     if (!hasRev && sortKey === 'rev') { sortKey = 'units'; sortDir = -1; }
 
-    head.innerHTML = cols.map(function (c) {
+    head.innerHTML = cols.map(function (c, ci) {
       var arrow = (c.sort && sortKey === c.id) ? (sortDir > 0 ? ' ▲' : ' ▼') : '';
       var cls = (c.l ? 'l' : 'r') + (c.sort ? ' sortable' : '');
-      return '<th class="' + cls + '"' + (c.sort ? ' data-k="' + c.id + '"' : '') + '>' + c.label + arrow + '</th>';
+      var tips = '';
+      if (TIPS[c.id]) {
+        tips = ' data-tip="' + esc(TIPS[c.id]) + '"';
+        if (ci >= cols.length - 2) cls += ' tip-r';
+      }
+      return '<th class="' + cls + '"' + (c.sort ? ' data-k="' + c.id + '"' : '') + tips + '>' + thLabel(c.id, c.label) + arrow + '</th>';
     }).join('');
 
     var list = rows.filter(function (r) {
@@ -5587,10 +5688,15 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     });
 
     var head = document.getElementById('prodHead');
-    head.innerHTML = cols.map(function (c) {
+    head.innerHTML = cols.map(function (c, ci) {
       var arrow = (c.sort && sortKey === c.id) ? (sortDir > 0 ? ' ▲' : ' ▼') : '';
       var cls = (c.l ? 'l' : 'r') + (c.sort ? ' sortable' : '');
-      return '<th class="' + cls + '"' + (c.sort ? ' data-k="' + c.id + '"' : '') + '>' + c.label + arrow + '</th>';
+      var tips = '';
+      if (TIPS[c.id]) {
+        tips = ' data-tip="' + esc(TIPS[c.id]) + '"';
+        if (ci >= cols.length - 2) cls += ' tip-r';
+      }
+      return '<th class="' + cls + '"' + (c.sort ? ' data-k="' + c.id + '"' : '') + tips + '>' + thLabel(c.id, c.label) + arrow + '</th>';
     }).join('');
 
     var tGmv = rows.reduce(function (a, b) { return a + num(b.gmv); }, 0);
@@ -6687,9 +6793,11 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         { k: 'turn', l: '周转天数' },
         { k: 'st', l: '状态', s: 1 }
       ];
-      head.innerHTML = '<tr>' + cols.map(function (c) {
+      head.innerHTML = '<tr>' + cols.map(function (c, ci) {
         var arrow = c.k === invSortKey ? (invSortDir > 0 ? ' ▲' : ' ▼') : '';
-        return '<th class="' + (c.s ? 'l sortable' : 'r sortable') + '" data-ik="' + c.k + '">' + c.l + arrow + '</th>';
+        var cls = (c.s ? 'l sortable' : 'r sortable') + (TIPS[c.k] ? (ci >= cols.length - 2 ? ' tip-r' : '') : '');
+        var tips = TIPS[c.k] ? ' data-tip="' + esc(TIPS[c.k]) + '"' : '';
+        return '<th class="' + cls + '" data-ik="' + c.k + '"' + tips + '>' + thLabel(c.k, c.l) + arrow + '</th>';
       }).join('') + '</tr>';
 
       var list = spuRows.filter(function (r) {
@@ -6743,16 +6851,23 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
         '状态：周转 ≤60 天为正常，60–90 天偏高，90 天及以上为积压。' +
         '现库存 ＝ 基准库存 − 基准日之后（不含当天）的出库件数（含样品）：Fulfillment by TikTok Shop 的单扣 FBT，其余扣 ERP。改上面的「库存基准日」可调整扣减起点。';
     } else {
-      head.innerHTML = '<tr>' +
-        '<th class="l sortable" data-ik="sku">SKU</th>' +
-        '<th class="l sortable" data-ik="name">商品</th>' +
-        '<th class="r sortable" data-ik="fbtAvail">FBT 可用</th>' +
-        '<th class="r sortable" data-ik="fbtTrans">FBT 在途</th>' +
-        '<th class="r sortable" data-ik="erpAvail">ERP 可用</th>' +
-        '<th class="r sortable" data-ik="erpTrans">ERP 在途</th>' +
-        '<th class="r sortable" data-ik="total">总库存</th>' +
-        '<th class="r sortable" data-ik="spuSold">近 ' + INV_DAYS + ' 日销量</th>' +
-        '<th class="l">状态</th></tr>';
+      var skuCols = [
+        { k: 'sku', l: 'SKU', s: 1, tip: '颜色 / 尺码编码，来自两份库存表的原始 SKU。' },
+        { k: 'name', l: '商品', s: 1 },
+        { k: 'fbtAvail', l: 'FBT 可用' },
+        { k: 'fbtTrans', l: 'FBT 在途' },
+        { k: 'erpAvail', l: 'ERP 可用' },
+        { k: 'erpTrans', l: 'ERP 在途' },
+        { k: 'total', l: '总库存' },
+        { k: 'spuSold', l: '近 ' + INV_DAYS + ' 日销量' },
+        { k: 'st', l: '状态', s: 1 }
+      ];
+      head.innerHTML = '<tr>' + skuCols.map(function (c, ci) {
+        var t = c.tip || TIPS[c.k];
+        var cls = (c.s ? 'l sortable' : 'r sortable') + (t && ci >= skuCols.length - 2 ? ' tip-r' : '');
+        return '<th class="' + cls + '"' + (c.k === 'st' ? '' : ' data-ik="' + c.k + '"') + (t ? ' data-tip="' + esc(t) + '"' : '') + '>' +
+          (t ? c.l + '<span class="q">?</span>' : c.l) + '</th>';
+      }).join('') + '</tr>';
 
       var l2 = invSkuRows(sales).filter(function (r) {
         if (!kw) return true;
