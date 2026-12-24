@@ -4696,7 +4696,8 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
   var keyword = '';
   var prodTab = 'day';          // day | range
   var rangeStart = null, rangeEnd = null;
-  var cmpMode = 'week';         // week | month
+  var cmpMode = 'week';         // week | month | custom
+  var cmpCustomStart = null, cmpCustomEnd = null;
   var persistTimer = null;
 
   var UI_KEY = 'cootry_ui_v1';
@@ -4712,6 +4713,7 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
           rangeStart: rangeStart, rangeEnd: rangeEnd, rangePreset: rangePreset,
           invTab: invTab, invKeyword: invKeyword, invSortKey: invSortKey, invSortDir: invSortDir,
           cmpMode: cmpMode,
+          cmpCustomStart: cmpCustomStart, cmpCustomEnd: cmpCustomEnd,
           invBase: (document.getElementById('invBase') || {}).value || ''
         }));
       } catch (e) { }
@@ -4736,7 +4738,9 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     if (typeof u.invSortKey === 'string') invSortKey = u.invSortKey;
     if (u.invSortDir === 1 || u.invSortDir === -1) invSortDir = u.invSortDir;
     if (u.invBase) invBaseSaved = u.invBase;
-    if (u.cmpMode === 'month' || u.cmpMode === 'week') cmpMode = u.cmpMode;
+    if (u.cmpMode === 'month' || u.cmpMode === 'week' || u.cmpMode === 'custom') cmpMode = u.cmpMode;
+    if (u.cmpCustomStart) cmpCustomStart = u.cmpCustomStart;
+    if (u.cmpCustomEnd) cmpCustomEnd = u.cmpCustomEnd;
   }
   function syncUiDom() {
     var ps = document.getElementById('prodSearch');
@@ -5027,7 +5031,23 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
     var anchor = current;
     var cd = new Date(anchor + 'T00:00:00');
     var curDates = [], prevDates = [], curL = '', prevL = '';
-    if (mode === 'week') {
+    if (mode === 'custom') {
+      var s = cmpCustomStart, e = cmpCustomEnd;
+      if (!s || !e) {
+        var d6 = new Date(cd); d6.setDate(cd.getDate() - 6);
+        e = anchor; s = cmpFmtDate(d6);
+        cmpCustomStart = s; cmpCustomEnd = e;
+      }
+      if (s > e) { var t = s; s = e; e = t; cmpCustomStart = s; cmpCustomEnd = e; }
+      var nDays = Math.round((new Date(e + 'T00:00:00') - new Date(s + 'T00:00:00')) / 86400000) + 1;
+      var pe = new Date(s + 'T00:00:00'); pe.setDate(pe.getDate() - 1);
+      var ps = new Date(pe); ps.setDate(pe.getDate() - (nDays - 1));
+      var psTxt = cmpFmtDate(ps), peTxt = cmpFmtDate(pe);
+      curDates = allDays.filter(function (x) { return x >= s && x <= e; });
+      prevDates = allDays.filter(function (x) { return x >= psTxt && x <= peTxt; });
+      curL = '自定义（' + s + ' ~ ' + e + '）';
+      prevL = '对比区间（' + psTxt + ' ~ ' + peTxt + '）';
+    } else if (mode === 'week') {
       var dow = (cd.getDay() + 6) % 7;
       var mon = new Date(cd); mon.setDate(cd.getDate() - dow);
       var pm = new Date(mon); pm.setDate(mon.getDate() - 7);
@@ -5098,12 +5118,20 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       { label: '联盟 ROI', v: a.affRoi, p: b.affRoi, fmt: function (x) { return x.toFixed(2); }, kind: 'ratio' }
     ];
     var minis = items.map(function (it) { return miniStat(it.label, it.fmt(it.v), cmpDelta(it)); });
+    var cmpBar = cmpMode === 'custom'
+      ? '<div class="range-bar" id="cmpBar" style="display:flex">' +
+        '<label>开始 <input type="date" id="cmpStart" value="' + cmpCustomStart + '" max="' + current + '"></label>' +
+        '<label>结束 <input type="date" id="cmpEnd" value="' + cmpCustomEnd + '" max="' + current + '"></label>' +
+        '<span class="muted">上期为向前等长区间</span></div>'
+      : '';
     document.getElementById('compareBlock').innerHTML =
       '<section class="card panel"><div class="panel-head"><div><b>快捷对比</b><span class="cmp-sub">' + seg.curL + ' vs ' + seg.prevL + '</span></div>' +
       '<div class="chart-tabs" id="cmpTabs">' +
       '<button data-cmp="week" class="' + (cmpMode === 'week' ? 'on' : '') + '">本周 vs 上周</button>' +
       '<button data-cmp="month" class="' + (cmpMode === 'month' ? 'on' : '') + '">本月 vs 上月同期</button>' +
-      '</div></div><div class="mini-grid">' + minis.join('') + '</div></section>';
+      '<button data-cmp="custom" class="' + (cmpMode === 'custom' ? 'on' : '') + '">自定义</button>' +
+      '</div></div>' + cmpBar +
+      '<div class="mini-grid">' + minis.join('') + '</div></section>';
   }
 
   function renderKpis() {
@@ -7309,6 +7337,17 @@ table.data td.name-cell .sku{font-size:11px;color:#98a0b0;margin-top:2px}
       var b = e.target.closest('[data-cmp]');
       if (!b) return;
       cmpMode = b.dataset.cmp;
+      saveUi(); renderCompare();
+    });
+    document.getElementById('compareBlock').addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.id === 'cmpStart') cmpCustomStart = t.value || null;
+      else if (t.id === 'cmpEnd') cmpCustomEnd = t.value || null;
+      else return;
+      if (cmpCustomStart && cmpCustomEnd && cmpCustomStart > cmpCustomEnd) {
+        toast('开始日期不能晚于结束日期，已自动交换');
+        var sw = cmpCustomStart; cmpCustomStart = cmpCustomEnd; cmpCustomEnd = sw;
+      }
       saveUi(); renderCompare();
     });
     // 导出 CSV
